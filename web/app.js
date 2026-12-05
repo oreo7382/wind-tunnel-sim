@@ -118,6 +118,137 @@ function plot(el, traces, layout) {
   Plotly.react(el, traces, plotLayout(layout), PLOT_CONFIG);
 }
 
+// X/Y/Z triad in the bottom-right corner of a Plotly 3-D chart that turns with the camera.
+// Click an axis end to look along that axis, the centre dot to go back to `home`; drag it to turn the view.
+// Returns a function to call after each Plotly.react, so it picks up the kept camera.
+function viewGizmo(el, home) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = (tag, attrs) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    return e;
+  };
+  const root = svg("svg", { class: "gizmo", viewBox: "-50 -50 100 100" });
+  const pad = svg("circle", { class: "pad", r: 47 }); // grab area for dragging; the drawing goes in `layer`
+  const layer = svg("g", {});
+  root.append(pad, layer);
+  el.style.position = "relative";
+  el.append(root);
+  const v = (p) => [p.x, p.y, p.z];
+  const sub = (a, b) => a.map((x, i) => x - b[i]);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = (a) => a.map((x) => x / Math.hypot(...a));
+  const ORIGIN = { x: 0, y: 0, z: 0 };
+  let cam = home;
+
+  function look(axis, s) {
+    const d = Math.hypot(...sub(v(cam.eye), v(cam.center || ORIGIN)));
+    const eye = [0, 0, 0];
+    eye[axis] = s * d;
+    if (axis === 2) eye[1] = -1e-3 * d; // a hair off the pole so z can stay "up" for turntable dragging
+    Plotly.relayout(el, { "scene.camera": { eye: { x: eye[0], y: eye[1], z: eye[2] }, up: { x: 0, y: 0, z: 1 }, center: ORIGIN } });
+  }
+
+  function draw() {
+    const toward = unit(sub(v(cam.eye), v(cam.center || ORIGIN)));
+    const r = cross(v(cam.up || { x: 0, y: 0, z: 1 }), toward);
+    if (Math.hypot(...r) < 1e-9) return; // looking straight along "up": no defined screen right
+    const right = unit(r), up = cross(toward, right);
+    const ends = [];
+    for (let a = 0; a < 3; a++) for (const s of [1, -1]) {
+      const e = [0, 0, 0];
+      e[a] = s;
+      ends.push({ a, s, x: 32 * dot(e, right), y: -32 * dot(e, up), depth: dot(e, toward) });
+    }
+    ends.sort((p, q) => p.depth - q.depth); // back ends first
+    const kids = [[0, 1], [1, 2], [2, 0]].map(([i, j]) => { // quarter circles joining the X, Y and Z tips
+      const pts = [];
+      for (let q = 0; q <= 24; q++) {
+        const t = (q / 24) * Math.PI / 2, p = [0, 0, 0];
+        p[i] = Math.cos(t);
+        p[j] = Math.sin(t);
+        pts.push(`${(32 * dot(p, right)).toFixed(2)},${(-32 * dot(p, up)).toFixed(2)}`);
+      }
+      return svg("polyline", { class: "arc", points: pts.join(" ") });
+    });
+    for (const { a, s, x, y, depth } of ends) {
+      const color = ["#d03030", "#2a9d3a", "#1f6fd1"][a];
+      const g = svg("g", { opacity: depth < -0.05 ? 0.5 : 1 });
+      if (s > 0) {
+        g.append(svg("line", { x1: 0, y1: 0, x2: x, y2: y, stroke: color, "stroke-width": 2.5 }),
+          svg("circle", { cx: x, cy: y, r: 4, fill: color }));
+        const label = svg("text", { x: 1.32 * x, y: 1.32 * y, fill: color });
+        label.textContent = "XYZ"[a];
+        g.append(label);
+      } else {
+        g.append(svg("circle", { class: "neg", cx: x, cy: y, r: 4, stroke: color, "stroke-width": 1.5 }));
+      }
+      const hit = svg("circle", { class: "hit", cx: (s > 0 ? 1.15 : 1) * x, cy: (s > 0 ? 1.15 : 1) * y, r: 9 });
+      hit.action = () => look(a, s);
+      hit.append(svg("title", {}));
+      hit.firstChild.textContent = `View from ${s > 0 ? "+" : "−"}${"XYZ"[a]}`;
+      g.append(hit);
+      kids.push(g);
+    }
+    const centre = svg("circle", { class: "centre", r: 6 });
+    centre.action = () => Plotly.relayout(el, { "scene.camera": structuredClone(home) });
+    centre.append(svg("title", {}));
+    centre.firstChild.textContent = "Back to the first view";
+    layer.replaceChildren(...kids, centre);
+  }
+
+  // Dragging anywhere on the gizmo turns the camera so the triad follows the cursor (one gizmo radius = 90°);
+  // a press and release without moving is a click on whatever dot was under it.
+  let grab = null, queued = false;
+  root.addEventListener("pointerdown", (ev) => {
+    grab = { x: ev.clientX, y: ev.clientY, moved: 0, target: ev.target };
+    pad.setPointerCapture(ev.pointerId); // the dots are redrawn while dragging, so capture on the pad
+    ev.preventDefault();
+  });
+  pad.addEventListener("pointermove", (ev) => {
+    if (!grab) return;
+    const dx = ev.clientX - grab.x, dy = ev.clientY - grab.y;
+    grab.moved += Math.hypot(dx, dy);
+    grab.x = ev.clientX;
+    grab.y = ev.clientY;
+    if (grab.moved < 3) return;
+    const radPerPx = (Math.PI / 2) / (32 * root.getBoundingClientRect().width / 100);
+    const c = v(cam.center || ORIGIN), rel = sub(v(cam.eye), c), d = Math.hypot(...rel);
+    const theta = Math.atan2(rel[1], rel[0]) - dx * radPerPx;
+    const phi = Math.min(Math.max(Math.asin(rel[2] / d) + dy * radPerPx, -1.55), 1.55);
+    const eye = [d * Math.cos(phi) * Math.cos(theta), d * Math.cos(phi) * Math.sin(theta), d * Math.sin(phi)];
+    cam = { ...cam, eye: { x: c[0] + eye[0], y: c[1] + eye[1], z: c[2] + eye[2] }, up: { x: 0, y: 0, z: 1 } };
+    draw();
+    if (!queued) { // one Plotly update per frame, with the latest camera
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        Plotly.relayout(el, { "scene.camera": structuredClone(cam) });
+      });
+    }
+  });
+  const release = () => {
+    if (grab && grab.moved < 3) grab.target.action?.();
+    grab = null;
+  };
+  pad.addEventListener("pointerup", release);
+  pad.addEventListener("pointercancel", () => (grab = null));
+
+  const onCamera = (ev) => {
+    if (ev["scene.camera"]) {
+      cam = ev["scene.camera"];
+      draw();
+    }
+  };
+  el.on("plotly_relayouting", onCamera);
+  el.on("plotly_relayout", onCamera);
+  return () => {
+    cam = el._fullLayout?.scene?._scene?.getCamera?.() || home; // _fullLayout.scene.camera lags behind drags
+    draw();
+  };
+}
+
 function renderRows(table, rows) {
   table.replaceChildren(...rows.map((r) => (r.length === 1
     ? h("tr", { class: "head" }, h("td", { colspan: 2 }, r[0]))
@@ -467,6 +598,8 @@ function wingTab() {
   const st = subTabs(L.center, ["3D view", "Span loading", "Section at station"]);
   const view3d = h("div", { class: "chart tall" });
   st.panels[0].append(view3d);
+  const WING_CAMERA = { eye: { x: -1.3, y: -1.5, z: 0.9 }, up: { x: 0, y: 0, z: 1 }, center: { x: 0, y: 0, z: 0 } };
+  let syncGizmo = null;
   const spanCharts = [0, 1, 2, 3].map(() => h("div", { class: "chart small" }));
   st.panels[1].append(h("div", { class: "grid2" }, spanCharts));
   const fp = flowPanel(st.panels[2], { onOptions: () => runner.schedule() });
@@ -501,8 +634,10 @@ function wingTab() {
         xaxis: { title: { text: "x [m] downstream" }, range: [-0.15 * b, 1.05 * b] },
         yaxis: { title: { text: "y [m]" }, range: [-0.6 * b, 0.6 * b] },
         zaxis: { title: { text: "z [m]" }, range: [-0.22 * b, 0.22 * b] },
-        camera: { eye: { x: -1.3, y: -1.5, z: 0.9 } } },
+        camera: { eye: { ...WING_CAMERA.eye } } }, // a fresh object each time, or uirevision loses the user's view
     });
+    syncGizmo ||= viewGizmo(view3d, WING_CAMERA);
+    syncGizmo();
   }
 
   function drawSpan(r) {

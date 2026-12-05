@@ -294,6 +294,10 @@ class ViewGizmo(Artist):
         to_px = self.inset.transData.transform
         self._targets = [(*to_px((0, 0)), self.home)]
         arts = [Line2D([0], [0], marker="o", ms=7, mfc="white", mec="0.35", zorder=0.5)]
+        t = np.linspace(0, np.pi / 2, 24)[:, None]
+        for i, j in ((0, 1), (1, 2), (2, 0)):  # quarter circles joining the X, Y and Z tips
+            arc = np.cos(t) * np.eye(3)[i] + np.sin(t) * np.eye(3)[j]
+            arts.append(Line2D(arc @ right, arc @ up, color="0.55", lw=1.2, alpha=0.7, zorder=-2))
         for name, s, x, y, depth in ends:
             c, alpha, z = self.COLORS[name], (1.0 if depth >= -0.05 else 0.55), depth
             if s > 0:
@@ -318,6 +322,14 @@ class ViewGizmo(Artist):
         self.ax3d.view_init(elev=view[0], azim=view[1], roll=0)
         return True
 
+    def drag(self, dx, dy):
+        """Turn the 3-D axes by a mouse drag of (dx, dy) pixels over the gizmo, so the triad follows the cursor:
+        moving one gizmo radius turns the view 90°, same directions as dragging on the plot itself."""
+        to_px = self.inset.transData.transform
+        deg_per_px = 90 / (to_px((1, 0))[0] - to_px((0, 0))[0])
+        ax = self.ax3d
+        ax.view_init(elev=ax.elev - dy * deg_per_px, azim=ax.azim - dx * deg_per_px, roll=ax.roll)
+
 
 class PlotCanvas(QWidget):
     """Matplotlib figure with a navigation toolbar."""
@@ -336,7 +348,10 @@ class PlotCanvas(QWidget):
         self.reset(nrows, ncols, projection)
         self.canvas.mpl_connect("motion_notify_event", self._hover_point)
         self.canvas.mpl_connect("button_press_event", self._pin_point)
-        self.canvas.mpl_connect("button_press_event", self._gizmo_click)
+        self._gizmo_drag = None  # last cursor position while dragging the view gizmo
+        self.canvas.mpl_connect("button_press_event", self._gizmo_press)
+        self.canvas.mpl_connect("motion_notify_event", self._gizmo_move)
+        self.canvas.mpl_connect("button_release_event", lambda e: setattr(self, "_gizmo_drag", None))
         scroll_zoom(self.canvas)
 
     def reset(self, nrows=1, ncols=1, projection=None):
@@ -348,8 +363,20 @@ class PlotCanvas(QWidget):
         self._gizmo = ViewGizmo(self.axes[0]) if projection == "3d" else None
         return self.axes
 
-    def _gizmo_click(self, event):
-        if self._gizmo and event.button == 1 and self._gizmo.click(event.x, event.y):
+    def _gizmo_press(self, event):
+        g = self._gizmo
+        if not g or event.button != 1 or event.inaxes is not g.inset:
+            return
+        if g.click(event.x, event.y):
+            self.canvas.draw_idle()
+        else:
+            self._gizmo_drag = (event.x, event.y)  # grabbed the triad: dragging turns the view
+
+    def _gizmo_move(self, event):
+        if self._gizmo_drag and self._gizmo:
+            x0, y0 = self._gizmo_drag
+            self._gizmo.drag(event.x - x0, event.y - y0)
+            self._gizmo_drag = (event.x, event.y)
             self.canvas.draw_idle()
 
     def _point_at(self, event, radius=8):

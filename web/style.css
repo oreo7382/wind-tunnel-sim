@@ -118,6 +118,15 @@ main { flex: 1; padding: 12px 16px; }
 .chart { width: 100%; height: 300px; }
 .chart.small { height: 260px; }
 .chart.tall { height: min(62vh, 580px); }
+/* view gizmo on 3-D charts: only its dots take clicks, so dragging the scene works right up to it */
+.gizmo { position: absolute; right: 8px; bottom: 8px; width: 110px; height: 110px; overflow: visible;
+  pointer-events: none; user-select: none; z-index: 5; }
+.gizmo text { font: bold 11px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+.gizmo .neg { fill: var(--panel); }
+.gizmo .arc { fill: none; stroke: var(--muted); stroke-width: 1.2; opacity: 0.8; }
+.gizmo .pad { fill: transparent; pointer-events: all; cursor: grab; touch-action: none; }
+.gizmo .hit { fill: transparent; pointer-events: all; cursor: pointer; }
+.gizmo .centre { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; pointer-events: all; cursor: pointer; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 
 table.results { width: 100%; border-collapse: collapse; font-size: 12.5px; }
