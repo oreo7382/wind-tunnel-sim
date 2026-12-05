@@ -322,11 +322,12 @@ class ViewGizmo(Artist):
         self.ax3d.view_init(elev=view[0], azim=view[1], roll=0)
         return True
 
+    DRAG_DEG_PER_PX = 0.5
+
     def drag(self, dx, dy):
-        """Turn the 3-D axes by a mouse drag of (dx, dy) pixels over the gizmo, so the triad follows the cursor:
-        moving one gizmo radius turns the view 90°, same directions as dragging on the plot itself."""
-        to_px = self.inset.transData.transform
-        deg_per_px = 90 / (to_px((1, 0))[0] - to_px((0, 0))[0])
+        """Turn the 3-D axes by a mouse drag of (dx, dy) pixels over the gizmo, in the same directions as
+        dragging on the plot itself."""
+        deg_per_px = self.DRAG_DEG_PER_PX
         ax = self.ax3d
         ax.view_init(elev=ax.elev - dy * deg_per_px, azim=ax.azim - dx * deg_per_px, roll=ax.roll)
 
