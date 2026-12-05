@@ -6,10 +6,11 @@ import math
 from PySide6.QtCore import Qt, Signal, QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QSizePolicy, QSlider, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QScrollArea,
+    QSizePolicy, QSlider, QSpinBox, QPushButton, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QScrollArea,
     QAbstractItemView,
 )
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.colors import to_rgb
 from matplotlib.figure import Figure
 
 from ..physics.atmosphere import Freestream, isa
@@ -93,6 +94,12 @@ SPEED_UNITS = ("m/s", "km/h", "knots", "mph", "Mach")
 _TO_MS = {"m/s": 1.0, "km/h": 1 / 3.6, "knots": 0.514444, "mph": 0.44704}
 
 
+def speed_in(ms, unit):
+    """(value, unit) for display; Mach has no fixed factor, so it shows in m/s."""
+    unit = unit if unit in _TO_MS else "m/s"
+    return ms / _TO_MS[unit], unit
+
+
 class FlowConditions(QGroupBox):
     """Free-stream inputs: altitude, temperature offset, speed (any unit or Mach)."""
     changed = Signal()
@@ -169,6 +176,15 @@ class FlowConditions(QGroupBox):
             f"q = {fs.dynamic_pressure:.0f} Pa")
 
 
+class _WrapDelegate(QStyledItemDelegate):
+    """Measures cells a little narrower than they are: the Windows 11 style pads text when
+    painting but not when measuring, so text that 'just fits' was elided instead of wrapped."""
+
+    def sizeHint(self, option, index):
+        option.rect.setWidth(option.rect.width() - 12)
+        return super().sizeHint(option, index)
+
+
 class ResultsTable(QTableWidget):
     """Two-column table of named results; rows can be grouped with header rows."""
 
@@ -176,8 +192,11 @@ class ResultsTable(QTableWidget):
         super().__init__(0, 2, parent)
         self.setHorizontalHeaderLabels(["Quantity", "Value"])
         self.verticalHeader().setVisible(False)
-        self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.verticalHeader().setMinimumSectionSize(1)  # lets the section gap rows be short
+        self.setItemDelegate(_WrapDelegate(self))
         self.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        # wrapped rows need new heights whenever a column's width changes
+        self.horizontalHeader().sectionResized.connect(lambda *_: self._fit_rows())
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.NoSelection)
         self.setAlternatingRowColors(True)
@@ -185,9 +204,18 @@ class ResultsTable(QTableWidget):
 
     def set_rows(self, rows):
         """rows: list of (name, value_str) or (header_str,) tuples."""
+        # a blank row before every header after the first separates the sections
+        rows = [r for k, row in enumerate(rows) for r in ([()] if len(row) == 1 and k else []) + [row]]
         self.setRowCount(len(rows))
+        gaps = []
         for i, row in enumerate(rows):
-            if len(row) == 1:
+            if not row:
+                for col in (0, 1):
+                    item = QTableWidgetItem("")
+                    item.setBackground(self.palette().base())  # no alternating stripe in the gap
+                    self.setItem(i, col, item)
+                gaps.append(i)
+            elif len(row) == 1:
                 item = QTableWidgetItem(row[0])
                 f = item.font()
                 f.setBold(True)
@@ -197,7 +225,15 @@ class ResultsTable(QTableWidget):
             else:
                 self.setItem(i, 0, QTableWidgetItem(row[0]))
                 self.setItem(i, 1, QTableWidgetItem(row[1]))
+        # cap the name column so long section titles wrap onto a second line
+        self.setColumnWidth(0, min(self.sizeHintForColumn(0) + 12, self.fontMetrics().averageCharWidth() * 26))
+        self._gaps = gaps
+        self._fit_rows()
+
+    def _fit_rows(self):
         self.resizeRowsToContents()
+        for i in getattr(self, "_gaps", []):
+            self.setRowHeight(i, self.fontMetrics().height() // 2)
 
 
 class WarningsLabel(QLabel):
@@ -229,22 +265,102 @@ class PlotCanvas(QWidget):
             self.toolbar = NavigationToolbar2QT(self.canvas, self)
             lay.addWidget(self.toolbar)
         lay.addWidget(self.canvas, 1)
+        self.pinnable = True  # clicking a dot pins its value box
         self.reset(nrows, ncols, projection)
+        self.canvas.mpl_connect("motion_notify_event", self._hover_point)
+        self.canvas.mpl_connect("button_press_event", self._pin_point)
+        scroll_zoom(self.canvas)
 
     def reset(self, nrows=1, ncols=1, projection=None):
         self.figure.clear()
+        self._hover = None  # (key, annotation) of the point under the cursor
+        self._pins = {}  # key -> (annotation, dark dot) for clicked points
         kw = {"projection": projection} if projection else {}
         self.axes = [self.figure.add_subplot(nrows, ncols, i + 1, **kw) for i in range(nrows * ncols)]
         return self.axes
+
+    def _point_at(self, event, radius=8):
+        """(line, index) of the plotted dot nearest the cursor, within radius pixels, or None."""
+        best, best_d = None, radius ** 2
+        for ax in self.figure.axes:
+            if ax.name == "3d":
+                continue
+            for line in ax.get_lines():
+                if line.get_marker() in (None, "", "None", " ") or not line.get_visible() or line.get_label() == "_pin":
+                    continue
+                xy = ax.transData.transform(line.get_xydata())
+                d = (xy[:, 0] - event.x) ** 2 + (xy[:, 1] - event.y) ** 2
+                if len(d) and d.min() < best_d:
+                    best, best_d = (line, int(d.argmin())), d.min()
+        return best
+
+    def _label(self, line, i, pinned):
+        ax, (x, y) = line.axes, line.get_xydata()[i]
+        name = line.get_label()
+        text = f"{ax.get_xlabel() or 'x'} = {x:.4g}\n{ax.get_ylabel() or 'y'} = {y:.4g}"
+        if name and not name.startswith("_"):
+            text = f"{name}\n{text}"
+        fx, fy = ax.transAxes.inverted().transform(ax.transData.transform((x, y)))
+        return ax.annotate(  # flip the box toward the middle so it stays inside the plot
+            text, (x, y), xytext=(-10 if fx > 0.6 else 10, -10 if fy > 0.6 else 10), textcoords="offset points",
+            ha="right" if fx > 0.6 else "left", va="top" if fy > 0.6 else "bottom", multialignment="left",
+            fontsize=8, zorder=20 if pinned else 21,
+            annotation_clip=False,
+            bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="0.2" if pinned else "0.6", alpha=0.95))
+
+    def _hover_point(self, event):
+        hit = self._point_at(event) if event.x is not None else None
+        key = hit and (id(hit[0]), hit[1])
+        if (self._hover and self._hover[0]) == key:
+            return
+        if self._hover:
+            self._hover[1].remove()
+        self._hover = (key, self._label(*hit, pinned=False)) if hit and key not in self._pins else None
+        self.canvas.draw_idle()
+
+    def _pin_point(self, event):
+        if not self.pinnable or event.button != 1 or getattr(getattr(self, "toolbar", None), "mode", ""):
+            return  # leave clicks alone while panning or zooming
+        hit = self._point_at(event)
+        if not hit:
+            return
+        line, i = hit
+        key = (id(line), i)
+        if self._hover:
+            self._hover[1].remove()
+            self._hover = None
+        if key in self._pins:
+            for art in self._pins.pop(key):
+                art.remove()
+        else:
+            dark = tuple(0.45 * c for c in to_rgb(line.get_color()))
+            (dot,) = line.axes.plot(*line.get_xydata()[i], "o", color=dark, ms=line.get_markersize() * 1.5,
+                                    zorder=19, label="_pin")
+            self._pins[key] = (self._label(line, i, pinned=True), dot)
+        self.canvas.draw_idle()
+
+    def add_toolbar_widget(self, widget):
+        """Put widget at the right end of the toolbar, with the cursor coordinates centred in the gap."""
+        self.toolbar.addWidget(widget)
+        self.toolbar.locLabel.setAlignment(Qt.AlignCenter)
 
     def draw(self):
         self.canvas.draw_idle()
 
 
-def scroll_panel(widget: QWidget, width=330) -> QScrollArea:
+def scroll_panel(widget: QWidget, width=330, spread=True) -> QScrollArea:
+    lay = widget.layout()
+    if spread:
+        for i in range(lay.count() - 1, 0, -1):  # equal stretch between boxes spaces them evenly
+            lay.insertStretch(i, 1)
+    else:
+        lay.addStretch(1)  # keep the boxes together at the top
     area = QScrollArea()
     area.setWidget(widget)
     area.setWidgetResizable(True)
+    # wide enough for the boxes plus the scroll bar, so their right edges never get clipped
+    width = max(width, widget.minimumSizeHint().width() + area.verticalScrollBar().sizeHint().width()
+                + 2 * area.frameWidth())
     area.setMinimumWidth(width)
     area.setMaximumWidth(width + 80)
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -289,3 +405,44 @@ def check(text, checked=True) -> QCheckBox:
     c = QCheckBox(text)
     c.setChecked(checked)
     return c
+
+
+class SweepButton(QPushButton):
+    """Prominent accent-blue button for the 'Compute ...' sweeps. Once a sweep has run, a settings
+    change relabels it 'Update graphs' until it is run again."""
+
+    def __init__(self, text):
+        super().__init__(text)
+        self._text, self._ran = text, False
+        self.setStyleSheet(
+            "QPushButton { background: palette(highlight); color: palette(highlighted-text); font-weight: bold;"
+            " border: 1px solid palette(highlight); border-radius: 4px; padding: 6px 12px; }"
+            " QPushButton:hover { border-color: palette(text); }"
+            " QPushButton:pressed { background: palette(dark); color: palette(text); }"
+            " QPushButton:disabled { background: palette(mid); border-color: palette(mid); }")
+
+    def ran(self):
+        self._ran = True
+        self.setText(self._text)
+
+    def settings_changed(self):
+        if self._ran:
+            self.setText("Update graphs")
+
+
+def scroll_zoom(canvas, step=1.25):
+    """Mouse-wheel zoom on 2-D axes, centred on the cursor (log axes zoom in log space)."""
+    def on_scroll(event):
+        ax = event.inaxes
+        if ax is None or ax.name == "3d" or event.xdata is None:
+            return
+        if canvas.toolbar is not None:
+            canvas.toolbar.push_current()  # so Back / Home undo the zoom
+        f = 1 / step if event.button == "up" else step
+        for lim, setlim, c, scale in ((ax.get_xlim(), ax.set_xlim, event.xdata, ax.get_xscale()),
+                                      (ax.get_ylim(), ax.set_ylim, event.ydata, ax.get_yscale())):
+            fwd, inv = (math.log10, lambda v: 10 ** v) if scale == "log" else (float, float)
+            lo, hi, c = fwd(lim[0]), fwd(lim[1]), fwd(c)
+            setlim(inv(c - (c - lo) * f), inv(c + (hi - c) * f))
+        canvas.draw_idle()
+    canvas.mpl_connect("scroll_event", on_scroll)

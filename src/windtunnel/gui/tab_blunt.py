@@ -23,6 +23,7 @@ class BluntTab(QWidget):
         self.bodies = shapes.blunt_bodies()
         controls = QWidget()
         cl = QVBoxLayout(controls)
+        cl.setSpacing(16)
 
         g = QGroupBox("Body")
         f = QFormLayout(g)
@@ -47,7 +48,6 @@ class BluntTab(QWidget):
         f.addRow("Rule", self.correction)
         f.addRow(self.show_wake)
         cl.addWidget(g)
-        cl.addStretch(1)
 
         self.panel = SectionPanel(length_label="x / d", y_label="y / d")
         self.cp_plot = self.panel.add_plot_tab("Surface pressure")
@@ -60,13 +60,19 @@ class BluntTab(QWidget):
         rl.setContentsMargins(0, 0, 0, 0)
         rl.addWidget(self.warn)
         rl.addWidget(self.results, 1)
+        # controls, flow view and results on top; the plot tabs run the full width underneath
         split = QSplitter(Qt.Horizontal)
-        split.addWidget(scroll_panel(controls))
-        split.addWidget(self.panel)
+        split.addWidget(scroll_panel(controls, spread=False))
+        split.addWidget(self.panel.view)
         split.addWidget(right)
         split.setStretchFactor(1, 1)
         split.setSizes([340, 900, 330])
-        QHBoxLayout(self).addWidget(split)
+        outer = QSplitter(Qt.Vertical)
+        outer.addWidget(split)
+        outer.addWidget(self.panel.tabs)
+        outer.setStretchFactor(0, 3)
+        outer.setStretchFactor(1, 2)
+        QHBoxLayout(self).addWidget(outer)
 
         self._models = {}
         self._new_shape = True
@@ -75,6 +81,7 @@ class BluntTab(QWidget):
         for w in (self.diameter, self.span, self.spin_ratio):
             w.valueChanged.connect(self._update)
         self.flow.changed.connect(self._update)
+        self.flow.unit.currentTextChanged.connect(self.panel.view.set_speed_unit)
         self.compressible.toggled.connect(self._update)
         self.correction.currentIndexChanged.connect(self._update)
         self.show_wake.toggled.connect(self._update)
@@ -133,8 +140,14 @@ class BluntTab(QWidget):
         wake = Polygon([(xs, ys), (x_back + L, width * 1.25), (x_back + L, -width * 1.25), (xs, -ys)],
                        closed=True, fc="#e05050", ec="none", alpha=0.15, zorder=3)
         ax.add_patch(wake)
-        ax.text(x_back + 0.3, 0, "separated wake\n(real flow, sketch)", fontsize=8, color="#a02020",
-                va="center", zorder=4)
+        # draggable label; it keeps where the user left it across redraws
+        old = getattr(self, "_wake_label", None)
+        pos = old.xyann if old is not None else (x_back + 0.3, 0)
+        self._wake_label = ax.annotate(
+            "separated wake\n(real flow, sketch)", pos, fontsize=9, fontweight="bold", color="#8b0000",
+            va="center", zorder=13, gid="draggable",
+            bbox=dict(boxstyle="round,pad=0.35", fc="white", ec="#a02020", alpha=0.9))
+        self._wake_label.draggable(True)
 
     def _fill(self):
         r = self.result

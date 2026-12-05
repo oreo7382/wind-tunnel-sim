@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QApplication, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QSplitter, QTabWidget,
+    QApplication, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QSplitter, QTabWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -16,7 +16,7 @@ from .library_dialog import AirfoilChooser
 from .tab_airfoil import SECTIONS, ModelOptions, bl_markers
 from .widgets import (
     Debouncer, FlowConditions, PlotCanvas, ResultsTable, ValueSlider, WarningsLabel, fmt, int_spin,
-    scroll_panel, spin,
+    SweepButton, scroll_panel, spin,
 )
 
 
@@ -68,14 +68,13 @@ class PropellerTab(QWidget):
         self.station = ValueSlider(0.2, 0.98, 0.75, 0.01, 2)
         f.addRow("Blade section r/R", self.station)
         cl.addWidget(g)
-        cl.addStretch(1)
 
         self.tabs = QTabWidget()
         self.slip = SectionPanel(length_label="x / R", y_label="r / R")
         self.loading = PlotCanvas(2, 2)
         self.perf = PlotCanvas(1, 3)
-        btn = QPushButton("Compute performance map (sweep advance ratio J)")
-        self.perf.layout().insertWidget(0, btn)
+        self.sweep_btn = btn = SweepButton("Compute performance map (sweep advance ratio J)")
+        self.perf.add_toolbar_widget(btn)
         self.blade = SectionPanel()
         self.blade_cp = self.blade.add_plot_tab("Section pressure distribution")
         self.view3d = PlotCanvas(projection="3d")
@@ -107,6 +106,8 @@ class PropellerTab(QWidget):
         for w in (self.diameter, self.hub, self.blades, self.pitch, self.c_root, self.c_tip, self.n_el, self.rpm):
             w.valueChanged.connect(self._update)
         self.flow.changed.connect(self._update)
+        for v in (self.slip.view, self.blade.view):
+            self.flow.unit.currentTextChanged.connect(v.set_speed_unit)
         self.model.connect(self._update)
         self.chooser.changed.connect(self._update)
         self.station.valueChanged.connect(Debouncer(self._update_section, 80))
@@ -135,6 +136,7 @@ class PropellerTab(QWidget):
         return self._model
 
     def recompute(self):
+        self.sweep_btn.settings_changed()  # any finished sweep is now out of date
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             m = self.prop_model()
@@ -293,3 +295,4 @@ class PropellerTab(QWidget):
             ax.axvline(self.result.J, color="r", lw=0.6)
             ax.axhline(0, color="k", lw=0.5)
         self.perf.draw()
+        self.sweep_btn.ran()

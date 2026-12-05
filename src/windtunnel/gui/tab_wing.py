@@ -7,7 +7,7 @@ from matplotlib.colors import Normalize
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QApplication, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QSplitter, QTabWidget,
+    QApplication, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QSplitter, QTabWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -19,7 +19,7 @@ from .library_dialog import AirfoilChooser
 from .tab_airfoil import SECTIONS, ModelOptions, bl_markers
 from .widgets import (
     Debouncer, FlowConditions, PlotCanvas, ResultsTable, ValueSlider, WarningsLabel, check, fmt, int_spin,
-    scroll_panel, spin,
+    SweepButton, scroll_panel, spin,
 )
 
 
@@ -77,7 +77,6 @@ class WingTab(QWidget):
         f.addRow("Section station 2y/b", self.station)
         f.addRow(self.show_vortices)
         cl.addWidget(g)
-        cl.addStretch(1)
 
         self.tabs = QTabWidget()
         self.view3d = PlotCanvas(projection="3d", figsize=(7, 5))
@@ -85,8 +84,8 @@ class WingTab(QWidget):
         self.section_panel = SectionPanel()
         self.section_cp = self.section_panel.add_plot_tab("Section pressure distribution")
         self.lift_curve = PlotCanvas(1, 3)
-        btn = QPushButton("Compute lift curve and drag polar (sweep angle of attack)")
-        self.lift_curve.layout().insertWidget(0, btn)
+        self.sweep_btn = btn = SweepButton("Compute lift curve and drag polar (sweep angle of attack)")
+        self.lift_curve.add_toolbar_widget(btn)
         self.tabs.addTab(self.view3d, "3D view")
         self.tabs.addTab(self.loading, "Span loading")
         self.tabs.addTab(self.section_panel, "Section at station")
@@ -115,6 +114,7 @@ class WingTab(QWidget):
                   self.n_chord, self.alpha):
             w.valueChanged.connect(self._update)
         self.flow.changed.connect(self._update)
+        self.flow.unit.currentTextChanged.connect(self.section_panel.view.set_speed_unit)
         self.model.connect(self._update)
         self.chooser.changed.connect(self._update)
         self.station.valueChanged.connect(Debouncer(self._update_section, 80))
@@ -144,6 +144,7 @@ class WingTab(QWidget):
         return self.model_cache
 
     def recompute(self):
+        self.sweep_btn.settings_changed()  # any finished sweep is now out of date
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             m = self.wing_model()
@@ -287,9 +288,9 @@ class WingTab(QWidget):
                 ("Coefficients",),
                 ("CL", fmt(r.CL)),
                 ("CD total", fmt(r.CD)),
-                ("   induced CDi", fmt(r.CDi)),
-                ("   profile CD0", fmt(r.CD0)),
-                ("   wave CDw", fmt(r.CDw)),
+                ("   Induced CDi", fmt(r.CDi)),
+                ("   Profile CD0", fmt(r.CD0)),
+                ("   Wave CDw", fmt(r.CDw)),
                 ("Span efficiency e", fmt(r.e)),
                 ("CL/(π·AR·e) check CDi", fmt(r.CL ** 2 / (np.pi * pf.aspect_ratio * max(r.e, 1e-6)))),
                 ("Cm (MAC quarter chord)", fmt(r.Cm)),
@@ -346,3 +347,4 @@ class WingTab(QWidget):
         for ax in axes:
             ax.grid(alpha=0.3)
         self.lift_curve.draw()
+        self.sweep_btn.ran()
