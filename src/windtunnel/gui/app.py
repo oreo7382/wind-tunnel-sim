@@ -25,6 +25,8 @@ HELP = """<h3>Quick start</h3>
 <li><b>Drag the red probe</b> in the flow picture. It follows the streamlines, so you can move it from the
 free stream up to the body and watch speed, pressure, Mach number, temperature and density change.
 The <i>Probe</i> tab underneath plots the whole streamline.</li>
+<li><b>Right-click</b> a streamline to lock the probe to it: dragging then stays on that line.
+Right-click again to unlock.</li>
 <li>Untick <i>Probe follows streamlines</i> to place the probe anywhere; a streamline through it is drawn
 when you let go.</li>
 <li>Use the magnifier / hand tools above the picture to zoom and pan (click the tool again to go back to

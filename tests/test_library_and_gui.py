@@ -79,6 +79,16 @@ def test_gui_smoke():
     view.move_probe_to(0.25, 0.1)
     over = view.probe_state()["speed"]
     assert over > upstream
+    # right-click locks the probe to its streamline; dragging far away stays on it
+    from types import SimpleNamespace
+    rclick = SimpleNamespace(inaxes=view.ax, button=3, xdata=0.25, ydata=0.1)
+    view._press(rclick)
+    locked = view.locked_line
+    assert locked is not None
+    view.move_probe_to(0.5, -0.8)
+    assert view.line_index == locked
+    view._press(rclick)
+    assert view.locked_line is None
     # free-probe mode traces a streamline through the probe
     view.snap.setChecked(False)
     view.move_probe_to(0.5, 0.3)

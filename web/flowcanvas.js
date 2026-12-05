@@ -54,6 +54,7 @@ export class FlowCanvas {
     this.probeIndex = -1;
     this.lineIndex = -1;
     this.lineFrac = 0.06;
+    this.lockedLine = -1;  // right-click pins the probe to this streamline
     this.bgImage = null;
     this._drag = null;
     canvas.addEventListener("pointerdown", (e) => this._down(e));
@@ -62,6 +63,7 @@ export class FlowCanvas {
     canvas.addEventListener("pointercancel", (e) => this._up(e));
     canvas.addEventListener("wheel", (e) => this._wheel(e), { passive: false });
     canvas.addEventListener("dblclick", () => this.resetView());
+    canvas.addEventListener("contextmenu", (e) => this._toggleLock(e));
     new ResizeObserver(() => this.draw()).observe(canvas);
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => this.draw());
   }
@@ -76,6 +78,7 @@ export class FlowCanvas {
     if (this.lineIndex < 0 || this.lineIndex >= nLines || prevLines !== field.line_offsets.length) {
       this.lineIndex = this._defaultLine();
       this.lineFrac = 0.06;
+      this.lockedLine = -1;
     }
     this._placeOnLine(this.lineIndex, this.lineFrac);
     this.draw();
@@ -138,7 +141,8 @@ export class FlowCanvas {
   _snap(x, y) {
     const f = this.field;
     let best = -1, bd = Infinity;
-    for (let i = 0; i < f.x.length; i++) {
+    const [a, b] = this.lockedLine >= 0 ? this._lineRange(this.lockedLine) : [0, f.x.length];
+    for (let i = a; i < b; i++) {
       const d = (f.x[i] - x) ** 2 + (f.y[i] - y) ** 2;
       if (d < bd) { bd = d; best = i; }
     }
@@ -219,7 +223,7 @@ export class FlowCanvas {
   }
 
   _down(e) {
-    if (!this.field) return;
+    if (!this.field || e.button === 2) return;
     this.canvas.setPointerCapture(e.pointerId);
     if (e.shiftKey || e.button === 1 || this.panMode) {
       this._drag = { pan: true, start: this._eventXY(e), view: { ...this.view } };
@@ -250,6 +254,19 @@ export class FlowCanvas {
 
   _up() {
     this._drag = null;
+  }
+
+  _toggleLock(e) {
+    e.preventDefault();
+    if (!this.field) return;
+    if (this.lockedLine >= 0) {
+      this.lockedLine = -1;
+      this.draw();
+    } else {
+      this._snap(...this._eventXY(e));
+      this.lockedLine = this.lineIndex;
+      this.draw();
+    }
   }
 
   _wheel(e) {
@@ -520,6 +537,7 @@ export class FlowCanvas {
       `Cp   ${st.cp.toFixed(3)}`,
       `p    ${(st.pressure / 1000).toFixed(2)} kPa`,
     ];
+    if (this.lockedLine >= 0) lines.push("[locked]");
     const [bx, by] = t.box;
     ctx.font = "12px ui-monospace, Menlo, Consolas, monospace";
     const w = 150, h = 10 + 16 * lines.length;

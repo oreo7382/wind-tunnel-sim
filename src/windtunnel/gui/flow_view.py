@@ -83,6 +83,7 @@ class FlowView(QWidget):
         self.probe_xy = None
         self.probe_frac = 0.05
         self._dragging = False
+        self.locked_line = None  # right-click pins the probe to this streamline
         self._bg = None
         self._pts = None
         self._owner = None
@@ -110,6 +111,8 @@ class FlowView(QWidget):
                                        step=(field.bounds[1] - field.bounds[0]) / 260)
         self._n_seeded = len(self.lines)
         self._rebuild_point_index()
+        if self.locked_line is not None and self.locked_line >= len(self.lines):
+            self.locked_line = None
         self.redraw(keep_view=keep_view)
         if self.line_index is None or self.line_index >= len(self.lines):
             self.line_index = self._default_line()
@@ -223,8 +226,11 @@ class FlowView(QWidget):
         self._update_probe()
 
     def move_probe_to(self, x, y):
-        if self.snap.isChecked() and self._pts is not None and len(self._pts):
+        locked = self.locked_line
+        if (self.snap.isChecked() or locked is not None) and self._pts is not None and len(self._pts):
             d = np.hypot(self._pts[:, 0] - x, self._pts[:, 1] - y)
+            if locked is not None:
+                d[self._owner != locked] = np.inf
             j = int(np.argmin(d))
             idx = int(self._owner[j])
             l = self.lines[idx]
@@ -279,14 +285,16 @@ class FlowView(QWidget):
             return
         self._probe_art.set_data([self.probe_xy[0]], [self.probe_xy[1]])
         line = self.current_line()
-        if line is not None and (self.snap.isChecked() or self.line_index == len(self.lines) - 1):
+        if line is not None and (self.snap.isChecked() or self.locked_line is not None
+                                 or self.line_index == len(self.lines) - 1):
             self._hi_art.set_data(line[:, 0], line[:, 1])
         st = self.probe_state()
         if st:
             v, u = speed_in(st["speed"], self.speed_unit)
             self._text_art.set_text(
                 f"V   {v:8.2f} {u}\nV/V∞{st['speed_ratio']:8.3f}\nM   {st['mach']:8.3f}\n"
-                f"Cp  {st['cp']:8.3f}\np   {st['pressure'] / 1000:8.2f} kPa")
+                f"Cp  {st['cp']:8.3f}\np   {st['pressure'] / 1000:8.2f} kPa"
+                + ("\n[locked: right-click to free]" if self.locked_line is not None else ""))
         self._blit()
         self.probeMoved.emit()
 
@@ -308,7 +316,13 @@ class FlowView(QWidget):
         self.canvas.blit(self.figure.bbox)
 
     def _press(self, event):
-        if event.inaxes is not self.ax or event.button != 1 or self.toolbar.mode:
+        if event.inaxes is not self.ax or event.button not in (1, 3) or self.toolbar.mode:
+            return
+        if event.button == 3:  # right-click toggles locking the probe to one streamline
+            if self.locked_line is None and self.snap.isChecked():
+                self.move_probe_to(event.xdata, event.ydata)
+            self.locked_line = None if self.locked_line is not None else self.line_index
+            self._update_probe()
             return
         if any(t.get_gid() == "draggable" and t.contains(event)[0] for t in self.ax.texts):
             return  # the click is dragging a label, not the probe
@@ -320,7 +334,7 @@ class FlowView(QWidget):
             self.move_probe_to(event.xdata, event.ydata)
 
     def _release(self, _event):
-        if self._dragging and not self.snap.isChecked() and self.field is not None:
+        if self._dragging and not self.snap.isChecked() and self.locked_line is None and self.field is not None:
             self._trace_through_probe()
             self._update_probe()
         self._dragging = False
