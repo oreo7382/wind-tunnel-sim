@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..physics.flowfield import trace_streamlines
-from .widgets import PlotCanvas, ResultsTable, combo, fmt, int_spin
+from .widgets import PlotCanvas, ResultsTable, combo, fmt, int_spin, scroll_zoom, speed_in
 
 BACKGROUNDS = ("None", "Pressure coefficient Cp", "Speed V/V∞", "Local Mach number")
 _BG_KEY = {"Pressure coefficient Cp": "cp", "Speed V/V∞": "speed_ratio", "Local Mach number": "mach"}
@@ -75,6 +75,7 @@ class FlowView(QWidget):
         lay.addWidget(self.canvas, 1)
 
         self.field = None
+        self.speed_unit = "m/s"  # the free-stream panel's unit, for probe readouts
         self.lines = []
         self.markers = []
         self.extra_draw = None
@@ -91,6 +92,7 @@ class FlowView(QWidget):
         self.canvas.mpl_connect("motion_notify_event", self._motion)
         self.canvas.mpl_connect("button_release_event", self._release)
         self.canvas.mpl_connect("draw_event", self._on_draw)
+        scroll_zoom(self.canvas)
         self.background.currentIndexChanged.connect(lambda *_: self.redraw())
         self.color_lines.toggled.connect(lambda *_: self.redraw())
         self.n_lines.valueChanged.connect(lambda *_: self.set_field(self.field, self.markers, keep_view=True))
@@ -257,6 +259,10 @@ class FlowView(QWidget):
             k = int(np.argmin(np.hypot(*(line - self.probe_xy).T)))
             self.probe_frac = float(s[k] / s[-1]) if s[-1] > 0 else 0.0
 
+    def set_speed_unit(self, unit):
+        self.speed_unit = unit
+        self._update_probe()
+
     def probe_state(self):
         if self.probe_xy is None or self.field is None:
             return None
@@ -277,8 +283,9 @@ class FlowView(QWidget):
             self._hi_art.set_data(line[:, 0], line[:, 1])
         st = self.probe_state()
         if st:
+            v, u = speed_in(st["speed"], self.speed_unit)
             self._text_art.set_text(
-                f"V   {st['speed']:8.2f} m/s\nV/V∞{st['speed_ratio']:8.3f}\nM   {st['mach']:8.3f}\n"
+                f"V   {v:8.2f} {u}\nV/V∞{st['speed_ratio']:8.3f}\nM   {st['mach']:8.3f}\n"
                 f"Cp  {st['cp']:8.3f}\np   {st['pressure'] / 1000:8.2f} kPa")
         self._blit()
         self.probeMoved.emit()
@@ -303,6 +310,8 @@ class FlowView(QWidget):
     def _press(self, event):
         if event.inaxes is not self.ax or event.button != 1 or self.toolbar.mode:
             return
+        if any(t.get_gid() == "draggable" and t.contains(event)[0] for t in self.ax.texts):
+            return  # the click is dragging a label, not the probe
         self._dragging = True
         self.move_probe_to(event.xdata, event.ydata)
 
@@ -341,6 +350,27 @@ class ProbePanel(QWidget):
         self._line_cache = (None, None)
         view.probeMoved.connect(self.refresh)
         self.quantity.currentIndexChanged.connect(lambda *_: self.refresh(force=True))
+        # drag the red dot (or click anywhere on the plot) to slide the probe along the streamline
+        self.plot.pinnable = False
+        self._dragging = False
+        self.plot.canvas.mpl_connect("button_press_event", self._press)
+        self.plot.canvas.mpl_connect("motion_notify_event", self._drag)
+        self.plot.canvas.mpl_connect("button_release_event", lambda _e: setattr(self, "_dragging", False))
+
+    def _press(self, event):
+        if event.button == 1 and event.inaxes is not None:
+            self._dragging = True
+            self._drag(event)
+
+    def _drag(self, event):
+        line = self.view.current_line()
+        if not self._dragging or line is None or event.x is None:
+            return
+        # the plot is redrawn on every move, so convert from pixels with the current axes
+        x = self.plot.axes[0].transData.inverted().transform((event.x, event.y))[0]
+        k = int(np.argmin(np.abs(line[:, 0] - x)))
+        s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))])
+        self.view._place_on_line(self.view.line_index, s[k] / s[-1] if s[-1] > 0 else 0.0)
 
     def refresh(self, force=False):
         v = self.view
@@ -352,9 +382,9 @@ class ProbePanel(QWidget):
         rows = [("Probe position",),
                 ("x, y", f"{v.probe_xy[0]:.3f}, {v.probe_xy[1]:.3f}"),
                 ("Local flow",),
-                ("Speed V", fmt(st["speed"], "m/s")),
+                ("Speed V", fmt(*speed_in(st["speed"], v.speed_unit))),
                 ("V / V∞", fmt(st["speed_ratio"])),
-                ("Change from free stream", fmt(st["speed"] - (fs.speed if fs else 0), "m/s")),
+                ("Change from free stream", fmt(*speed_in(st["speed"] - (fs.speed if fs else 0), v.speed_unit))),
                 ("Local Mach number", fmt(st["mach"])),
                 ("Pressure coefficient Cp", fmt(st["cp"])),
                 ("Static pressure", fmt(st["pressure"] / 1000, "kPa")),

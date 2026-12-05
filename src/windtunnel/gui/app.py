@@ -48,6 +48,9 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(WingTab(), "3D Wing")
         self.tabs.addTab(PropellerTab(), "Propeller")
         self.tabs.addTab(BluntTab(), "Blunt Bodies")
+        for t in [self.tabs, *self.tabs.findChildren(QTabWidget)]:
+            t.setDocumentMode(True)  # tab bar spans the full width
+            t.tabBar().setExpanding(True)  # so its tabs share it equally
         self.setCentralWidget(self.tabs)
         self._menus()
         self.statusBar().showMessage("Drag the red probe along a streamline to explore the flow.")

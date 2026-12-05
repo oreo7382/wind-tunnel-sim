@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QApplication, QFormLayout, QGroupBox, QHBoxLayout, QPushButton, QSplitter, QVBoxLayout, QWidget,
+    QApplication, QFormLayout, QGroupBox, QHBoxLayout, QSplitter, QVBoxLayout, QWidget,
 )
 
 from ..physics import airfoil2d as a2
@@ -13,7 +13,7 @@ from .flow_view import SectionPanel
 from .library_dialog import AirfoilChooser
 from .widgets import (
     Debouncer, FlowConditions, ResultsTable, ValueSlider, WarningsLabel, check, combo, fmt, int_spin,
-    scroll_panel, spin,
+    SweepButton, scroll_panel, spin,
 )
 
 
@@ -151,14 +151,13 @@ class AirfoilTab(QWidget):
         f.addRow("x/c", self.surf_x)
         f.addRow("Side", self.surf_side)
         cl.addWidget(g)
-        cl.addStretch(1)
 
         self.panel = SectionPanel()
         self.cp_plot = self.panel.add_plot_tab("Pressure distribution")
         self.polar_plot = self.panel.add_plot_tab("Polar", 2, 2)
         self.bl_plot = self.panel.add_plot_tab("Boundary layer", 1, 3)
-        polar_btn = QPushButton("Compute polar (sweep angle of attack)")
-        self.panel.tabs.widget(2).layout().insertWidget(0, polar_btn)
+        self.polar_btn = polar_btn = SweepButton("Compute polar (sweep angle of attack)")
+        self.polar_plot.add_toolbar_widget(polar_btn)  # beside the plot icons, leaving height for the plots
 
         self.results = ResultsTable()
         self.warn = WarningsLabel()
@@ -183,6 +182,7 @@ class AirfoilTab(QWidget):
         for w in (self.alpha, self.chord, self.span):
             w.valueChanged.connect(self._update)
         self.flow.changed.connect(self._update)
+        self.flow.unit.currentTextChanged.connect(self.panel.view.set_speed_unit)
         self.model.connect(self._update)
         self.chooser.changed.connect(self._new_geometry)
         self.panels.valueChanged.connect(self._new_geometry)
@@ -206,6 +206,7 @@ class AirfoilTab(QWidget):
         return SECTIONS.get(self.chooser.airfoil, self.panels.value())
 
     def recompute(self):
+        self.polar_btn.settings_changed()  # any finished sweep is now out of date
         sec = self.section()
         settings = self.model.settings(alpha_deg=self.alpha.value(), chord=self.chord.value(), span=self.span.value())
         fs = self.flow.freestream()
@@ -236,9 +237,9 @@ class AirfoilTab(QWidget):
                 ("Coefficients",),
                 ("Lift coefficient CL", fmt(r.cl)),
                 ("Drag coefficient CD", fmt(r.cd)),
-                ("   skin friction + form", fmt(r.cd_friction)),
-                ("   separation", fmt(r.cd_separation)),
-                ("   wave", fmt(r.cd_wave)),
+                ("   Skin friction + form", fmt(r.cd_friction)),
+                ("   Separation", fmt(r.cd_separation)),
+                ("   Wave", fmt(r.cd_wave)),
                 ("Moment coeff. Cm (c/4)", fmt(r.cm)),
                 ("Lift / drag", fmt(r.lift_to_drag)),
                 ("Inviscid CL", fmt(r.cl_inviscid)),
@@ -344,4 +345,5 @@ class AirfoilTab(QWidget):
         i = int(np.argmax(clv))
         axes[0].set_title(f"CLmax ≈ {clv[i]:.2f} at {a[i]:.0f}°", fontsize=9)
         self.polar_plot.draw()
+        self.polar_btn.ran()
         self.panel.tabs.setCurrentIndex(2)
