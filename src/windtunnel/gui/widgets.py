@@ -9,9 +9,13 @@ from PySide6.QtWidgets import (
     QSizePolicy, QSlider, QSpinBox, QPushButton, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QScrollArea,
     QAbstractItemView,
 )
+import numpy as np
+from matplotlib.artist import Artist
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.colors import to_rgb
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+from matplotlib.text import Text
 
 from ..physics.atmosphere import Freestream, isa
 
@@ -252,6 +256,69 @@ class WarningsLabel(QLabel):
         self.show()
 
 
+class ViewGizmo(Artist):
+    """X/Y/Z triad in the figure's bottom-right corner that turns with a 3-D axes.
+    Click an axis end to look along that axis, the centre dot to go back to the first view."""
+
+    # axis end -> (elev, azim) that looks at the model from that side
+    VIEWS = {("x", 1): (0, 0), ("x", -1): (0, 180), ("y", 1): (0, 90), ("y", -1): (0, -90),
+             ("z", 1): (90, -90), ("z", -1): (-90, -90)}
+    COLORS = {"x": "#d03030", "y": "#2a9d3a", "z": "#1f6fd1"}
+
+    def __init__(self, ax3d):
+        super().__init__()
+        self.ax3d = ax3d
+        self.inset = ax3d.figure.add_axes((0.80, 0.01, 0.19, 0.19), zorder=10)
+        self.inset.set_aspect("equal")
+        self.inset.set_anchor("SE")
+        self.inset.set_xlim(-1.45, 1.45)
+        self.inset.set_ylim(-1.45, 1.45)
+        self.inset.set_axis_off()
+        self.inset.set_navigate(False)  # toolbar pan/zoom and wheel zoom leave it alone
+        self.inset.add_artist(self)
+        self.home = None
+        self._targets = []  # (display x, display y, view) of every clickable spot, from the last draw
+
+    def draw(self, renderer):
+        ax = self.ax3d
+        if self.home is None:
+            self.home = (ax.elev, ax.azim)
+        a, e, r = np.radians([ax.azim, ax.elev, ax.roll or 0])
+        # screen right/up/toward-viewer vectors of matplotlib's view_init(elev, azim, roll)
+        right = np.array([-np.sin(a), np.cos(a), 0])
+        up = np.array([-np.sin(e) * np.cos(a), -np.sin(e) * np.sin(a), np.cos(e)])
+        toward = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
+        right, up = np.cos(r) * right - np.sin(r) * up, np.cos(r) * up + np.sin(r) * right
+        ends = [(name, s, s * right[i], s * up[i], s * toward[i])
+                for i, name in enumerate("xyz") for s in (1, -1)]
+        to_px = self.inset.transData.transform
+        self._targets = [(*to_px((0, 0)), self.home)]
+        arts = [Line2D([0], [0], marker="o", ms=7, mfc="white", mec="0.35", zorder=0.5)]
+        for name, s, x, y, depth in ends:
+            c, alpha, z = self.COLORS[name], (1.0 if depth >= -0.05 else 0.55), depth
+            if s > 0:
+                arts.append(Line2D([0, x], [0, y], color=c, lw=2, alpha=alpha, zorder=z))
+                arts.append(Text(1.22 * x, 1.22 * y, name.upper(), color=c, alpha=alpha, zorder=z,
+                                 ha="center", va="center", fontsize=9, fontweight="bold"))
+                arts.append(Line2D([x], [y], marker="o", ms=5, color=c, alpha=alpha, zorder=z))
+            else:
+                arts.append(Line2D([x], [y], marker="o", ms=5, mfc="white", mec=c, alpha=alpha, zorder=z))
+            self._targets.append((*to_px((1.1 * x if s > 0 else x, 1.1 * y if s > 0 else y)), self.VIEWS[name, s]))
+        for art in sorted(arts, key=lambda art: art.get_zorder()):  # back ends first
+            art.set_figure(self.figure)
+            art.set_transform(self.inset.transData)
+            art.draw(renderer)
+
+    def click(self, px, py, radius=10):
+        """Turn the 3-D axes to the view under (px, py); True if something was hit."""
+        hits = [(math.hypot(x - px, y - py), view) for x, y, view in self._targets]
+        d, view = min(hits, default=(radius, None), key=lambda h: h[0])
+        if view is None or d >= radius:
+            return False
+        self.ax3d.view_init(elev=view[0], azim=view[1], roll=0)
+        return True
+
+
 class PlotCanvas(QWidget):
     """Matplotlib figure with a navigation toolbar."""
 
@@ -269,6 +336,7 @@ class PlotCanvas(QWidget):
         self.reset(nrows, ncols, projection)
         self.canvas.mpl_connect("motion_notify_event", self._hover_point)
         self.canvas.mpl_connect("button_press_event", self._pin_point)
+        self.canvas.mpl_connect("button_press_event", self._gizmo_click)
         scroll_zoom(self.canvas)
 
     def reset(self, nrows=1, ncols=1, projection=None):
@@ -277,7 +345,12 @@ class PlotCanvas(QWidget):
         self._pins = {}  # key -> (annotation, dark dot) for clicked points
         kw = {"projection": projection} if projection else {}
         self.axes = [self.figure.add_subplot(nrows, ncols, i + 1, **kw) for i in range(nrows * ncols)]
+        self._gizmo = ViewGizmo(self.axes[0]) if projection == "3d" else None
         return self.axes
+
+    def _gizmo_click(self, event):
+        if self._gizmo and event.button == 1 and self._gizmo.click(event.x, event.y):
+            self.canvas.draw_idle()
 
     def _point_at(self, event, radius=8):
         """(line, index) of the plotted dot nearest the cursor, within radius pixels, or None."""
@@ -434,7 +507,7 @@ def scroll_zoom(canvas, step=1.25):
     """Mouse-wheel zoom on 2-D axes, centred on the cursor (log axes zoom in log space)."""
     def on_scroll(event):
         ax = event.inaxes
-        if ax is None or ax.name == "3d" or event.xdata is None:
+        if ax is None or ax.name == "3d" or not ax.get_navigate() or event.xdata is None:
             return
         if canvas.toolbar is not None:
             canvas.toolbar.push_current()  # so Back / Home undo the zoom

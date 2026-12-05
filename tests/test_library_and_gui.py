@@ -95,3 +95,25 @@ def test_gui_smoke():
     view._release(None)
     assert view.current_line() is not None
     win.close()
+
+
+def test_view_gizmo_snaps_3d_view():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    from windtunnel.gui.widgets import PlotCanvas
+
+    app = QApplication.instance() or QApplication([])
+    pc = PlotCanvas(projection="3d")
+    pc.resize(600, 400)
+    ax = pc.axes[0]
+    ax.view_init(elev=22, azim=-125)
+    pc.canvas.draw()
+    targets = pc._gizmo._targets
+    x, y, _ = next(t for t in targets if t[2] == (90, -90))  # the +Z end: top view
+    assert pc._gizmo.click(x, y)
+    assert (ax.elev, ax.azim) == (90, -90)
+    assert pc._gizmo.click(*targets[0][:2])  # centre dot: back to the first view
+    assert (ax.elev, ax.azim) == (22, -125)
+    assert not pc._gizmo.click(0, 0)
+    app.processEvents()
