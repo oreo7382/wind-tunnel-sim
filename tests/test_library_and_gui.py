@@ -116,4 +116,7 @@ def test_view_gizmo_snaps_3d_view():
     assert pc._gizmo.click(*targets[0][:2])  # centre dot: back to the first view
     assert (ax.elev, ax.azim) == (22, -125)
     assert not pc._gizmo.click(0, 0)
+    # dragging the triad right and up turns the view the way dragging the plot does
+    pc._gizmo.drag(10, 10)
+    assert ax.azim < -125 and ax.elev < 22
     app.processEvents()

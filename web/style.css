@@ -123,6 +123,8 @@ main { flex: 1; padding: 12px 16px; }
   pointer-events: none; user-select: none; z-index: 5; }
 .gizmo text { font: bold 11px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .gizmo .neg { fill: var(--panel); }
+.gizmo .arc { fill: none; stroke: var(--muted); stroke-width: 1.2; opacity: 0.8; }
+.gizmo .pad { fill: transparent; pointer-events: all; cursor: grab; touch-action: none; }
 .gizmo .hit { fill: transparent; pointer-events: all; cursor: pointer; }
 .gizmo .centre { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; pointer-events: all; cursor: pointer; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
