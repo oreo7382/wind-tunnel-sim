@@ -7,8 +7,8 @@ temperature and density change on the way.
 
 ### ▶ [Try it in your browser: oreo7382.github.io/wind-tunnel-sim](https://oreo7382.github.io/wind-tunnel-sim/)
 
-No installation needed. The browser version has the 2D airfoil, 3D wing and propeller tabs with the
-draggable probe, and runs the same Python physics inside your browser. For the blunt-body tab, the UIUC
+No installation needed. The browser version has all four tabs (2D airfoil, 3D wing, propeller and blunt
+bodies) with the draggable probe, and runs the same Python physics inside your browser. For the UIUC
 airfoil database and the fastest performance, [install the desktop app](#installation-guide).
 
 ![2-D airfoil with streamlines and the flow probe](docs/images/airfoil.png)

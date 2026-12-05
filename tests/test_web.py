@@ -58,6 +58,18 @@ def test_wing_and_propeller_runs():
     assert prop["summary"]["T"] > 0 and 0.6 < prop["summary"]["eta"] < 0.95
 
 
+def test_blunt_run_every_shape():
+    shapes = json.loads(bridge.catalog())["blunt"]
+    assert "Circular cylinder" in shapes
+    for name in shapes:
+        out = run("blunt_run", shape=name, diameter=0.1, span=1, speed=20)
+        assert out["field"]["line_offsets"][-1] > 100 and "wake" in out["field"], name
+        assert any(r[0] == "Drag coefficient CD" for r in out["rows"])
+    spun = run("blunt_run", shape="Circular cylinder", diameter=0.1, span=1, speed=20, spin_ratio=1.5)
+    assert spun["can_spin"] and "wake" not in spun["field"]
+    assert float(next(r[1] for r in spun["rows"] if r[0] == "Lift coefficient CL")) > 0
+
+
 def test_site_builds(tmp_path):
     out = build_site.build(tmp_path / "site")
     for name in build_site.PAGE_FILES + ("icon.png", "windtunnel.zip"):

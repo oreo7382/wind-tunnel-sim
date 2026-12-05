@@ -15,7 +15,9 @@ from dataclasses import astuple
 import numpy as np
 
 from windtunnel.physics import airfoil2d as a2
+from windtunnel.physics import bluntbody as bb
 from windtunnel.physics import compressibility as comp
+from windtunnel.physics import shapes
 from windtunnel.physics import library
 from windtunnel.physics import propeller as pr
 from windtunnel.physics import wing3d as w3
@@ -30,6 +32,7 @@ _catalog = None
 _sections: dict = {}
 _wing_models: dict = {}
 _prop_models: dict = {}
+_blunt_models: dict = {}
 
 
 # ------------------------------------------------------------------ helpers
@@ -161,7 +164,8 @@ def _cp_payload(res: a2.Result):
 # ------------------------------------------------------------------ catalog
 def catalog(_args="{}") -> str:
     cat = _catalog_get()
-    return json.dumps({"names": [e.name for e in cat.entries], "categories": cat.categories})
+    return json.dumps({"names": [e.name for e in cat.entries], "categories": cat.categories,
+                       "blunt": [b.name for b in shapes.blunt_bodies()]})
 
 
 def airfoil_info(args) -> str:
@@ -364,3 +368,76 @@ def prop_map(args) -> str:
     pd = m.geo.pitch / m.geo.diameter
     data = m.sweep_advance_ratio(float(p["rpm"]), fs, _settings(p), np.linspace(0.0, pd * 1.25, 11))
     return json.dumps({"J": _arr(data[:, 0]), "CT": _arr(data[:, 1]), "CP": _arr(data[:, 2]), "eta": _arr(data[:, 3])})
+
+
+# ------------------------------------------------------------------ blunt bodies
+def _blunt_model(name: str) -> bb.BluntModel:
+    if name not in _blunt_models:
+        body = next((b for b in shapes.blunt_bodies() if b.name == name), None)
+        if body is None:
+            raise ValueError(f"Unknown blunt body: {name}")
+        _blunt_models[name] = bb.BluntModel(body)
+    return _blunt_models[name]
+
+
+def _wake(r: bb.BluntResult):
+    """Sketch of the separated wake (same shape as the desktop app draws)."""
+    body = r.body
+    x_back = float(body.x.max())
+    if r.separation_angle is not None:
+        th = math.radians(r.separation_angle if r.reynolds < 3e5 else 120.0)
+        xs, ys = -0.5 * math.cos(th), 0.5 * math.sin(th)
+    else:
+        k = int(np.argmax(body.y))
+        xs, ys = float(body.x[k]), float(body.y[k])
+    rounded = body.meta.get("rounded", body.meta.get("shape") in ("cylinder", "sphere"))
+    width = ys * (1.0 if r.reynolds < 3e5 or not rounded else 0.7)
+    x_end = x_back + 2.5
+    return {"x": [xs, x_end, x_end, xs], "y": [ys, width * 1.25, -width * 1.25, -ys], "label_x": x_back + 0.3}
+
+
+def blunt_run(args) -> str:
+    p = json.loads(args)
+    m = _blunt_model(p["shape"])
+    fs = _freestream(p)
+    r = m.solve(fs, float(p["diameter"]), float(p["span"]), float(p.get("spin_ratio", 0.0)),
+                bool(p.get("compressible", True)), p.get("correction", "Karman-Tsien"))
+    meta = r.body.meta
+    round_body = meta.get("rounded") or meta.get("shape") in ("cylinder", "sphere")
+    drag = r.cd * r.q * math.pi * r.diameter ** 2 / 4 if meta.get("axisymmetric") else r.drag
+    rows = [["Flow"], ["Airspeed", fmt(fs.speed, "m/s")], ["Mach number", fmt(fs.mach)],
+            ["Reynolds number Re_d", fmt(r.reynolds, digits=3)], ["Regime", r.regime],
+            ["Forces (measured-data model)"], ["Drag coefficient CD", fmt(r.cd)], ["Drag force", fmt(drag, "N")],
+            ["Lift coefficient CL", fmt(r.cl)], ["Lift force", fmt(r.lift, "N")],
+            ["Potential-flow CL (Kutta-Joukowski)", fmt(r.cl_potential)],
+            ["Vortex shedding"], ["Strouhal number", fmt(r.strouhal)],
+            ["Shedding frequency", fmt(r.shedding_frequency, "Hz")],
+            ["Potential flow"], ["Minimum Cp", fmt(r.cp_min)],
+            ["Critical Mach number", fmt(r.mcrit) if round_body else "n/a (sharp edges)"],
+            ["Laminar separation (Thwaites)",
+             f"{r.separation_angle:.1f}° from front" if r.separation_angle is not None else "—"]]
+    if meta.get("axisymmetric"):
+        rows.insert(7, ["Reference area", "frontal disk π d²/4"])
+    warnings = r.warnings + ["Streamlines show ideal (potential) flow, which never separates. Real blunt bodies "
+                             "shed a separated wake; drag comes from measured data."]
+
+    o = np.argsort(r.angle)
+    cp = {"angle": _arr(r.angle[o]), "cp": _arr(r.cp[o]), "separation": r.separation_angle}
+    if meta.get("shape") == "cylinder" and abs(r.spin_ratio) < 1e-9:
+        th = np.radians(np.linspace(0, 180, 181))
+        cp["exact"] = _arr(1 - 4 * np.sin(th) ** 2)
+        # typical measured subcritical distribution (base pressure plateau)
+        cp["measured"] = _arr(np.maximum(np.where(np.degrees(th) < 70, 1 - 4 * np.sin(th) ** 2 * 0.62, -1.2), -1.2))
+        cp["theta"] = _arr(np.degrees(th))
+    re = np.logspace(0, 7, 300)
+    re_s = re[re < 1.5e6]
+    drag_re = {"re": _arr(re), "cylinder": _arr([bb.cylinder_cd(x) for x in re]),
+               "re_sphere": _arr(re_s), "sphere": _arr([bb.sphere_cd(x) for x in re_s]),
+               "current_re": r.reynolds, "current_cd": r.cd / bb.mach_drag_factor(fs.mach)}
+
+    field = _field_payload(r.flow, p.get("n_lines", 30), p.get("background", "cp"))
+    if p.get("wake", True) and abs(r.spin_ratio) < 1e-9:
+        field["wake"] = _wake(r)
+    return json.dumps({"field": field, "cp": cp, "drag_re": drag_re, "rows": rows, "warnings": warnings,
+                       "name": r.body.name, "can_spin": bool(meta.get("can_spin")),
+                       "freestream": _freestream_info(fs)})

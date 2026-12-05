@@ -609,12 +609,76 @@ function propTab() {
   return { section: L.section, start: () => runner.run() };
 }
 
+// ------------------------------------------------------------------ blunt-body tab
+function bluntTab(shapes) {
+  const L = tabLayout("blunt");
+  const spec = [
+    { type: "group", label: "Body" },
+    { type: "select", key: "shape", label: "Shape", options: shapes, value: shapes[0] },
+    { type: "number", key: "diameter", label: "Frontal height d", min: 0.001, max: 50, step: 0.01, value: 0.1, unit: "m" },
+    { type: "number", key: "span", label: "Span (2-D bodies)", min: 0.01, max: 100, step: 0.1, value: 1, unit: "m" },
+    { type: "range", key: "spin_ratio", label: "Spin ratio ωa/V (cylinder)", min: -4, max: 4, step: 0.1, value: 0 },
+    { type: "info", key: "spin_note" },
+    ...flowSpec(20),
+    { type: "group", label: "Model" },
+    { type: "check", key: "compressible", label: "Compressibility correction (M > 0.3)", value: true },
+    { type: "select", key: "correction", label: "Rule", options: CORRECTIONS, value: CORRECTIONS[0] },
+    { type: "check", key: "wake", label: "Sketch separated wake", value: true },
+  ];
+  let shapeChanged = true;
+  const ctl = buildControls(L.controls, spec, (e) => {
+    if (e && e.target && e.target.id.endsWith("-shape")) shapeChanged = true;
+    runner.schedule();
+  });
+  const fp = flowPanel(L.center, { xLabel: "x / d", yLabel: "y / d", cp: false, onOptions: () => runner.schedule() });
+  const cpChart = h("div", { class: "chart" });
+  fp.addTab("Surface pressure").append(cpChart);
+  const reChart = h("div", { class: "chart" });
+  fp.addTab("Drag vs Reynolds number").append(reChart);
+
+  const params = () => ({ ...ctl.values(), ...fp.options() });
+  const runner = new Runner("blunt_run", params, (r) => {
+    fp.setField(r.field, !shapeChanged);
+    shapeChanged = false;
+    drawCp(r.cp);
+    drawRe(r.drag_re, r.name);
+    renderRows(L.table, r.rows);
+    renderWarnings(L.warnings, r.warnings);
+    ctl.info("freestream", r.freestream);
+    ctl.info("spin_note", r.can_spin ? "" : "Spin only applies to the circular cylinder.");
+  }, (err) => renderWarnings(L.warnings, [], err.message.split("\n").slice(-2).join(" ")));
+
+  function drawCp(c) {
+    const traces = [{ x: c.angle, y: c.cp, mode: "lines", name: "potential flow", line: { color: "#1f6fd1", width: 2 } }];
+    if (c.exact) {
+      traces.push({ x: c.theta, y: c.exact, mode: "lines", name: "exact 1 − 4 sin²θ", line: { dash: "dot", color: cssVar("--text") } });
+      traces.push({ x: c.theta, y: c.measured, mode: "lines", name: "typical measured (Re≈1e5)", line: { dash: "dash", color: "#d1491f" } });
+    }
+    const shapes = c.separation == null ? [] : [c.separation, -c.separation].map((x) => (
+      { type: "line", x0: x, x1: x, y0: 0, y1: 1, yref: "paper", line: { color: "red", width: 1 } }));
+    if (c.separation != null) traces.push({ x: [null], y: [null], mode: "lines", line: { color: "red", width: 1 }, name: "laminar separation (Thwaites)" });
+    plot(cpChart, traces, { xaxis: { title: { text: "angle from front stagnation point [°]" } },
+      yaxis: { title: { text: "Cp" }, autorange: "reversed" }, shapes, margin: { l: 50, r: 10, t: 10, b: 88 } });
+  }
+
+  function drawRe(d, name) {
+    plot(reChart, [{ x: d.re, y: d.cylinder, mode: "lines", name: "circular cylinder" },
+      { x: d.re_sphere, y: d.sphere, mode: "lines", name: "sphere (Morrison)" },
+      { x: [d.current_re], y: [d.current_cd], mode: "markers", name: `current: ${name}`,
+        marker: { size: 11, color: "#ff2d2d", line: { color: "#000", width: 1 } } }],
+    { title: { text: "Note the 'drag crisis' near Re = 3×10⁵", font: { size: 12 } },
+      xaxis: { type: "log", title: { text: "Reynolds number Re_d" } },
+      yaxis: { type: "log", title: { text: "CD (incompressible)" } }, margin: { l: 56, r: 10, t: 30, b: 88 } });
+  }
+  return { section: L.section, start: () => runner.run() };
+}
+
 // ------------------------------------------------------------------ start-up
 async function main() {
   await ready;
   const cat = await call("catalog", {});
   document.body.append(h("datalist", { id: "airfoil-list" }, cat.names.map((n) => h("option", { value: n }))));
-  const tabs = { airfoil: airfoilTab(), wing: wingTab(), prop: propTab() };
+  const tabs = { airfoil: airfoilTab(), wing: wingTab(), prop: propTab(), blunt: bluntTab(cat.blunt) };
   const started = new Set();
   function showTab(name) {
     if (!tabs[name]) name = "airfoil";
