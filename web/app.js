@@ -150,6 +150,19 @@ function viewGizmo(el, home) {
     Plotly.relayout(el, { "scene.camera": { eye: { x: eye[0], y: eye[1], z: eye[2] }, up: { x: 0, y: 0, z: 1 }, center: ORIGIN } });
   }
 
+  // preset-view menu in the top-right corner; flight is toward -x and z is up
+  const VIEWS = [["Default"], ["Top (+Z)", 2, 1], ["Bottom (−Z)", 2, -1], ["Front (−X)", 0, -1],
+    ["Back (+X)", 0, 1], ["Right (+Y)", 1, 1], ["Left (−Y)", 1, -1]];
+  const menu = h("select", { class: "view-menu", title: "Look at the model from a preset side", "aria-label": "Preset view" },
+    h("option", { value: "" }, "View…"), VIEWS.map(([name], q) => h("option", { value: q }, name)));
+  menu.addEventListener("change", () => {
+    const [, axis, s] = VIEWS[menu.value] || [];
+    menu.value = ""; // back to "View…": after a drag no preset would be true anyway
+    if (axis === undefined) Plotly.relayout(el, { "scene.camera": structuredClone(home) });
+    else look(axis, s);
+  });
+  el.append(menu);
+
   function draw() {
     const toward = unit(sub(v(cam.eye), v(cam.center || ORIGIN)));
     const r = cross(v(cam.up || { x: 0, y: 0, z: 1 }), toward);

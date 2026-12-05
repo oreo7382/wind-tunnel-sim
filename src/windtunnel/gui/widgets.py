@@ -263,6 +263,9 @@ class ViewGizmo(Artist):
     # axis end -> (elev, azim) that looks at the model from that side
     VIEWS = {("x", 1): (0, 0), ("x", -1): (0, 180), ("y", 1): (0, 90), ("y", -1): (0, -90),
              ("z", 1): (90, -90), ("z", -1): (-90, -90)}
+    # view menu entries; flight is toward -x and z is up in every 3-D tab
+    MENU = [("Default", None), ("Top (+Z)", ("z", 1)), ("Bottom (−Z)", ("z", -1)), ("Front (−X)", ("x", -1)),
+            ("Back (+X)", ("x", 1)), ("Right (+Y)", ("y", 1)), ("Left (−Y)", ("y", -1))]
     COLORS = {"x": "#d03030", "y": "#2a9d3a", "z": "#1f6fd1"}
 
     def __init__(self, ax3d):
@@ -322,6 +325,11 @@ class ViewGizmo(Artist):
         self.ax3d.view_init(elev=view[0], azim=view[1], roll=0)
         return True
 
+    def show(self, key):
+        """Turn the 3-D axes to a MENU entry's view (None = the first view)."""
+        view = self.VIEWS[key] if key else (self.home or (self.ax3d.elev, self.ax3d.azim))
+        self.ax3d.view_init(elev=view[0], azim=view[1], roll=0)
+
     DRAG_DEG_PER_PX = 0.5
 
     def drag(self, dx, dy):
@@ -346,6 +354,12 @@ class PlotCanvas(QWidget):
             lay.addWidget(self.toolbar)
         lay.addWidget(self.canvas, 1)
         self.pinnable = True  # clicking a dot pins its value box
+        # preset-view menu floating in the canvas' top-right corner, shown on 3-D plots only
+        self.view_menu = QComboBox(self.canvas)
+        self.view_menu.addItems(["View…"] + [name for name, _ in ViewGizmo.MENU])
+        self.view_menu.setToolTip("Look at the model from a preset side")
+        self.view_menu.activated.connect(self._pick_view)
+        self.canvas.mpl_connect("resize_event", lambda e: self._place_view_menu())
         self.reset(nrows, ncols, projection)
         self.canvas.mpl_connect("motion_notify_event", self._hover_point)
         self.canvas.mpl_connect("button_press_event", self._pin_point)
@@ -362,7 +376,19 @@ class PlotCanvas(QWidget):
         kw = {"projection": projection} if projection else {}
         self.axes = [self.figure.add_subplot(nrows, ncols, i + 1, **kw) for i in range(nrows * ncols)]
         self._gizmo = ViewGizmo(self.axes[0]) if projection == "3d" else None
+        self.view_menu.setVisible(self._gizmo is not None)
+        self._place_view_menu()
         return self.axes
+
+    def _place_view_menu(self):
+        self.view_menu.adjustSize()
+        self.view_menu.move(self.canvas.width() - self.view_menu.width() - 6, 6)
+
+    def _pick_view(self, index):
+        self.view_menu.setCurrentIndex(0)  # back to "View…": after a drag no preset would be true anyway
+        if index > 0 and self._gizmo:
+            self._gizmo.show(ViewGizmo.MENU[index - 1][1])
+            self.canvas.draw_idle()
 
     def _gizmo_press(self, event):
         g = self._gizmo
