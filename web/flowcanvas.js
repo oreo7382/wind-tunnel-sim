@@ -384,6 +384,19 @@ export class FlowCanvas {
       ctx.font = "12px system-ui, sans-serif";
       ctx.fillText("propeller disk", t.X(0) + 6, t.Y(1) - 6);
     }
+    // separated-wake sketch (blunt bodies)
+    if (f.wake) {
+      const w = f.wake;
+      ctx.beginPath();
+      ctx.moveTo(t.X(w.x[0]), t.Y(w.y[0]));
+      for (let i = 1; i < w.x.length; i++) ctx.lineTo(t.X(w.x[i]), t.Y(w.y[i]));
+      ctx.closePath();
+      ctx.fillStyle = "rgba(224, 80, 80, 0.18)";
+      ctx.fill();
+      ctx.fillStyle = "#b02020";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.fillText("separated wake (real flow, sketch)", t.X(w.label_x), t.Y(0) + 4);
+    }
     // bodies
     for (const [ox, oy] of f.outlines) {
       ctx.beginPath();
