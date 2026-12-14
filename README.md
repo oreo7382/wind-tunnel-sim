@@ -13,6 +13,12 @@ airfoil database and the fastest performance, [install the desktop app](#install
 
 ![2-D airfoil with streamlines and the flow probe](docs/images/airfoil.png)
 
+**Development history:**
+[Project board](https://github.com/users/oreo7382/projects/1) ·
+[All pull requests](https://github.com/oreo7382/wind-tunnel-sim/pulls?q=is%3Apr) ·
+[Merged pull requests](https://github.com/oreo7382/wind-tunnel-sim/pulls?q=is%3Apr+is%3Amerged) ·
+[Branch and merge graph](https://github.com/oreo7382/wind-tunnel-sim/network)
+
 ## What it can do
 
 | Tab | What you get |
