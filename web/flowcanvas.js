@@ -41,6 +41,19 @@ function css(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+// Time the air needs to reach each point of one streamline (points a to b), in lengths travelled at V∞.
+export function travelTimes(x, y, speedRatio, a, b) {
+  const slow = 0.05;  // air near a stagnation point would otherwise never get past it
+  const v = (i) => (speedRatio[i] > slow ? speedRatio[i] : slow);  // also catches NaN
+  const time = new Float64Array(b - a);
+  for (let i = a + 1; i < b; i++) {
+    time[i - a] = time[i - a - 1] + (2 * Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1])) / (v(i) + v(i - 1));
+  }
+  return time;
+}
+
+const CROSSING_SECONDS = 5;  // time that air at V∞ takes to cross the picture, whatever the real airspeed
+
 export class FlowCanvas {
   constructor(canvas, { onProbe, xLabel = "x/c", yLabel = "y/c" } = {}) {
     this.canvas = canvas;
@@ -57,6 +70,20 @@ export class FlowCanvas {
     this.lockedLine = -1;  // right-click pins the probe to this streamline
     this.bgImage = null;
     this._drag = null;
+    // the moving air has its own canvas on top, so the picture below is not redrawn for every frame
+    this.air = document.createElement("canvas");
+    this.air.className = "flow-air";
+    canvas.after(this.air);
+    this.airTimes = [];
+    this.airClock = 0;
+    this.airCovers = [];  // boxes of text that the air must not be drawn over
+    this.airPlaying = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this._airFrame = 0;
+    this._onScreen = false;
+    new IntersectionObserver((entries) => {
+      this._onScreen = entries[entries.length - 1].isIntersecting;
+      this._runAir();
+    }).observe(canvas);
     canvas.addEventListener("pointerdown", (e) => this._down(e));
     canvas.addEventListener("pointermove", (e) => this._move(e));
     canvas.addEventListener("pointerup", (e) => this._up(e));
@@ -75,6 +102,8 @@ export class FlowCanvas {
     if (!this.view || !keepView) this.resetView(false);
     this._buildBackground();
     const nLines = field.line_offsets.length - 1;
+    this.airTimes = Array.from({ length: nLines }, (_, l) =>
+      travelTimes(field.x, field.y, field.state.speed_ratio, ...this._lineRange(l)));
     if (this.lineIndex < 0 || this.lineIndex >= nLines || prevLines !== field.line_offsets.length) {
       this.lineIndex = this._defaultLine();
       this.lineFrac = 0.06;
@@ -276,6 +305,82 @@ export class FlowCanvas {
     this.zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, x, y);
   }
 
+  // ---------------------------------------------------------------- moving air
+  setAirPlaying(on) {
+    this.airPlaying = on;
+    this._runAir();
+  }
+
+  _runAir() {
+    if (this._airFrame || !this.airPlaying || !this._onScreen) return;
+    let last = performance.now();
+    const step = (now) => {
+      this._airFrame = 0;
+      if (!this.airPlaying || !this._onScreen) return;
+      if (this.view) {
+        const seconds = Math.min(Math.max(now - last, 0) / 1000, 0.05);  // no jump after a pause
+        this.airClock += (seconds * (this.view.x1 - this.view.x0)) / CROSSING_SECONDS;
+        this._drawAir();
+      }
+      last = now;
+      this._airFrame = requestAnimationFrame(step);
+    };
+    this._airFrame = requestAnimationFrame(step);
+  }
+
+  // Short streaks, evenly spaced in time along each streamline: fast air gives long streaks far apart.
+  _drawAir() {
+    const c = this.canvas, f = this.field, ctx = this.air.getContext("2d");
+    if (c.clientWidth < 50 || c.clientHeight < 50) return;
+    if (this.air.width !== c.width || this.air.height !== c.height) {
+      this.air.width = c.width;
+      this.air.height = c.height;
+    }
+    const t = this._transform();
+    ctx.setTransform(t.dpr, 0, 0, t.dpr, 0, 0);
+    ctx.clearRect(0, 0, t.W, t.H);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(...t.box);
+    ctx.clip();
+    for (const r of this.airCovers) {
+      ctx.beginPath();
+      ctx.rect(0, 0, t.W, t.H);
+      ctx.rect(...r);
+      ctx.clip("evenodd");
+    }
+    const full = f.bounds[1] - f.bounds[0];
+    const spacing = Math.max(this.view.x1 - this.view.x0, full / 10) / 7;  // limits the count when zoomed far in
+    const tail = spacing / 4;
+    ctx.beginPath();
+    this.airTimes.forEach((time, l) => {
+      const a = f.line_offsets[l], end = time[time.length - 1];
+      const at = (i, s) => {  // pixel position at time s, between points i - 1 and i
+        const u = (s - time[i - 1]) / (time[i] - time[i - 1] || 1);
+        const j = a + i;
+        return [t.X(f.x[j - 1] + (f.x[j] - f.x[j - 1]) * u), t.Y(f.y[j - 1] + (f.y[j] - f.y[j - 1]) * u)];
+      };
+      let i = 1;
+      // the golden ratio staggers neighbouring lines, so the streaks do not line up in columns
+      for (let head = (this.airClock + l * 0.618 * spacing) % spacing; head < end; head += spacing) {
+        const start = Math.max(head - tail, 0);
+        while (time[i] < start) i++;
+        ctx.moveTo(...at(i, start));
+        while (time[i] < head) { ctx.lineTo(t.X(f.x[a + i]), t.Y(f.y[a + i])); i++; }
+        ctx.lineTo(...at(i, head));
+      }
+    });
+    // the light edge keeps the dark streaks visible on the dark ends of the colour maps
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.strokeStyle = this.bgImage ? "rgba(255, 255, 255, 0.7)" : css("--plot-bg");
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    ctx.strokeStyle = this.bgImage ? "#141a24" : css("--text");
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // ---------------------------------------------------------------- drawing
   _buildBackground() {
     const g = this.field.grid;
@@ -322,6 +427,11 @@ export class FlowCanvas {
     const ctx = this.ctx;
     ctx.setTransform(t.dpr, 0, 0, t.dpr, 0, 0);
     ctx.clearRect(0, 0, t.W, t.H);
+    this.airCovers = [];
+    const label = (text, x, y) => {
+      ctx.fillText(text, x, y);
+      this.airCovers.push([x - 3, y - 13, ctx.measureText(text).width + 6, 18]);
+    };
     const fg = css("--text"), muted = css("--muted"), body = css("--body");
     // over a coloured background (light in the middle of every colour map) streamlines are drawn dark
     const lineCol = this.bgImage ? "rgba(20, 26, 36, 0.72)" : css("--streamline");
@@ -382,7 +492,7 @@ export class FlowCanvas {
       ctx.stroke();
       ctx.fillStyle = fg;
       ctx.font = "12px system-ui, sans-serif";
-      ctx.fillText("propeller disk", t.X(0) + 6, t.Y(1) - 6);
+      label("propeller disk", t.X(0) + 6, t.Y(1) - 6);
     }
     // separated-wake sketch (blunt bodies)
     if (f.wake) {
@@ -395,7 +505,7 @@ export class FlowCanvas {
       ctx.fill();
       ctx.fillStyle = "#b02020";
       ctx.font = "bold 12px system-ui, sans-serif";
-      ctx.fillText("separated wake (real flow, sketch)", t.X(w.label_x), t.Y(0) + 4);
+      label("separated wake (real flow, sketch)", t.X(w.label_x), t.Y(0) + 4);
     }
     // bodies
     for (const [ox, oy] of f.outlines) {
@@ -432,10 +542,12 @@ export class FlowCanvas {
     ctx.restore();
 
     this._axes(t, fg, muted);
-    if (t.compact) return;
-    this._legend(t, fg);
-    this._colorbar(t, fg);
-    this._readout(t);
+    if (!t.compact) {
+      this._legend(t, fg);
+      this._colorbar(t, fg);
+      this._readout(t);
+    }
+    this._drawAir();
   }
 
   _arrow(t, i, color) {
@@ -476,6 +588,7 @@ export class FlowCanvas {
     const [bx, by, bw, bh] = t.box;
     const w = 112, h = 8 + 18 * kinds.length;
     const x = bx + bw - w - 6, y = by + bh - h - 6;
+    this.airCovers.push([x, y, w, h]);
     ctx.fillStyle = css("--panel");
     ctx.globalAlpha = 0.88;
     ctx.fillRect(x, y, w, h);
@@ -554,6 +667,7 @@ export class FlowCanvas {
     const [bx, by] = t.box;
     ctx.font = "12px ui-monospace, Menlo, Consolas, monospace";
     const w = 150, h = 10 + 16 * lines.length;
+    this.airCovers.push([bx + 6, by + 6, w, h]);
     ctx.fillStyle = css("--panel");
     ctx.globalAlpha = 0.9;
     ctx.fillRect(bx + 6, by + 6, w, h);

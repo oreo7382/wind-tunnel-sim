@@ -394,12 +394,13 @@ function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOpt
   const nLines = h("input", { type: "number", min: 6, max: 80, value: 30 });
   const colorCb = h("input", { type: "checkbox" });
   const panBtn = h("button", { title: "Toggle pan mode (or Shift-drag)" }, "Pan");
+  const airBtn = h("button", { title: "Start or stop the moving air. It shows relative speed: V∞ always crosses the picture in the same time." });
   const canvasEl = h("canvas", { class: "flow" });
   const viewbar = h("div", { class: "viewbar" },
     h("label", {}, "Background ", bg), h("label", {}, "Streamlines ", nLines),
     h("label", {}, colorCb, " colour by speed"),
     h("button", { onclick: () => fc.zoom(1 / 1.3) }, "+"), h("button", { onclick: () => fc.zoom(1.3) }, "−"),
-    panBtn, h("button", { onclick: () => fc.resetView() }, "Reset view"));
+    panBtn, h("button", { onclick: () => fc.resetView() }, "Reset view"), airBtn);
   const tabBar = h("div", { class: "subtabs" });
   const panels = h("div");
   parent.append(h("div", { class: "card center" }, viewbar,
@@ -494,6 +495,9 @@ function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOpt
   bg.addEventListener("change", () => onOptions && onOptions());
   nLines.addEventListener("change", () => onOptions && onOptions());
   colorCb.addEventListener("change", () => { fc.colorBySpeed = colorCb.checked; fc.draw(); });
+  const showAirState = () => { airBtn.textContent = fc.airPlaying ? "Pause" : "Play"; };
+  airBtn.addEventListener("click", () => { fc.setAirPlaying(!fc.airPlaying); showAirState(); });
+  showAirState();
   panBtn.addEventListener("click", () => { fc.panMode = !fc.panMode; panBtn.style.borderColor = fc.panMode ? cssVar("--accent") : ""; });
 
   return {
