@@ -168,6 +168,16 @@ def test_wing_stalls_at_high_angle(sea_level):
     assert post.CL < m.solve(24.0, fs, a2.Settings()).CL      # lift falls after stall
 
 
+@pytest.mark.parametrize("stall_correction", [True, False])
+def test_downwash_lowers_effective_angle(sea_level, stall_correction):
+    sec = a2.Section(naca.from_code("2412"))
+    m = w3.WingModel(w3.Planform(span=10.0, root_chord=1.6, taper=0.5), sec)   # untwisted
+    r = m.solve(5.0, Freestream(sea_level, 60.0), a2.Settings(), viscous_iteration=stall_correction)
+    assert r.CL > 0
+    assert np.all(r.alpha_i > 0)
+    assert np.all(r.alpha_eff < r.alpha_deg)
+
+
 # ------------------------------------------------------------------ propeller
 def test_propeller_performance_is_realistic(sea_level):
     sec = a2.Section(naca.from_code("4412"), 140)

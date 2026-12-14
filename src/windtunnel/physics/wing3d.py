@@ -285,7 +285,7 @@ class WingModel:
         CDi = float(-np.sum(gs * w_n * lat.ds) / S)
         alpha_i = np.degrees(-w_n / 2)
         if not viscous:
-            alpha_e = alpha_deg + pf.twist_at(lat.y_mid) + alpha_i
+            alpha_e = alpha_deg + pf.twist_at(lat.y_mid) - alpha_i
         e = CL ** 2 / (np.pi * pf.aspect_ratio * CDi) if CDi > 1e-9 else 1.0
 
         # pitching moment about the quarter chord of the mean aerodynamic chord
