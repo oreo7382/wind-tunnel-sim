@@ -535,15 +535,15 @@ def check(text, checked=True) -> QCheckBox:
 
 
 class SweepButton(QPushButton):
-    """Prominent accent-blue button for the 'Compute ...' sweeps. Once a sweep has run, a settings
+    """Prominent muted-teal button for the 'Compute ...' sweeps. Once a sweep has run, a settings
     change relabels it 'Update graphs' until it is run again."""
 
     def __init__(self, text):
         super().__init__(text)
         self._text, self._ran = text, False
         self.setStyleSheet(
-            "QPushButton { background: palette(highlight); color: palette(highlighted-text); font-weight: bold;"
-            " border: 1px solid palette(highlight); border-radius: 4px; padding: 6px 12px; }"
+            "QPushButton { background: #2f7d78; color: white; font-weight: bold;"
+            " border: 1px solid #2f7d78; border-radius: 4px; padding: 6px 12px; }"
             " QPushButton:hover { border-color: palette(text); }"
             " QPushButton:pressed { background: palette(dark); color: palette(text); }"
             " QPushButton:disabled { background: palette(mid); border-color: palette(mid); }")
