@@ -131,6 +131,21 @@ function plot(el, traces, layout) {
   Plotly.react(el, traces, plotLayout(layout), PLOT_CONFIG);
 }
 
+// Recolour the charts when the system theme changes, keeping their zoom and camera.
+// A line in a theme colour names its CSS variable in `meta`.
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  const { font, xaxis, yaxis } = plotLayout();
+  const colors = { "font.color": font.color };
+  for (const k of ["gridcolor", "zerolinecolor", "linecolor"]) {
+    colors[`xaxis.${k}`] = xaxis[k];
+    colors[`yaxis.${k}`] = yaxis[k];
+  }
+  document.querySelectorAll(".js-plotly-plot").forEach((el) => {
+    Plotly.relayout(el, el.layout.yaxis2 ? { ...colors, "yaxis2.color": font.color } : colors);
+    el.data.forEach((trace, i) => { if (trace.meta) Plotly.restyle(el, { "line.color": cssVar(trace.meta) }, [i]); });
+  });
+});
+
 // X/Y/Z triad in the bottom-right corner of a Plotly 3-D chart that turns with the camera.
 // Click an axis end to look along that axis, the centre dot to go back to `home`; drag it to turn the view.
 // Returns a function to call after each Plotly.react, so it picks up the kept camera.
@@ -394,12 +409,13 @@ function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOpt
   const nLines = h("input", { type: "number", min: 6, max: 80, value: 30 });
   const colorCb = h("input", { type: "checkbox" });
   const panBtn = h("button", { title: "Toggle pan mode (or Shift-drag)" }, "Pan");
+  const airBtn = h("button", { title: "Start or stop the moving air. It shows relative speed: V∞ always crosses the picture in the same time." });
   const canvasEl = h("canvas", { class: "flow" });
   const viewbar = h("div", { class: "viewbar" },
     h("label", {}, "Background ", bg), h("label", {}, "Streamlines ", nLines),
     h("label", {}, colorCb, " colour by speed"),
     h("button", { onclick: () => fc.zoom(1 / 1.3) }, "+"), h("button", { onclick: () => fc.zoom(1.3) }, "−"),
-    panBtn, h("button", { onclick: () => fc.resetView() }, "Reset view"));
+    panBtn, h("button", { onclick: () => fc.resetView() }, "Reset view"), airBtn);
   const tabBar = h("div", { class: "subtabs" });
   const panels = h("div");
   parent.append(h("div", { class: "card center" }, viewbar,
@@ -466,8 +482,8 @@ function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOpt
     if (force || k !== lineKey) {
       lineKey = k;
       plot(alongChart, [
-        { x: xs, y: ys, mode: "lines", line: { color: cssVar("--accent"), width: 2 }, name },
-        { x: [xs[0], xs[xs.length - 1]], y: [ys[0], ys[0]], mode: "lines", line: { dash: "dot", color: cssVar("--muted"), width: 1 }, name: "free stream" },
+        { x: xs, y: ys, mode: "lines", line: { color: cssVar("--accent"), width: 2 }, meta: "--accent", name },
+        { x: [xs[0], xs[xs.length - 1]], y: [ys[0], ys[0]], mode: "lines", line: { dash: "dot", color: cssVar("--muted"), width: 1 }, meta: "--muted", name: "free stream" },
         marker,
       ], { xaxis: { title: { text: xLabel } }, yaxis: { title: { text: name }, autorange: key === "cp" ? "reversed" : true },
         showlegend: true, margin: { l: 56, r: 10, t: 10, b: 88 } });
@@ -494,6 +510,9 @@ function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOpt
   bg.addEventListener("change", () => onOptions && onOptions());
   nLines.addEventListener("change", () => onOptions && onOptions());
   colorCb.addEventListener("change", () => { fc.colorBySpeed = colorCb.checked; fc.draw(); });
+  const showAirState = () => { airBtn.textContent = fc.airPlaying ? "Pause" : "Play"; };
+  airBtn.addEventListener("click", () => { fc.setAirPlaying(!fc.airPlaying); showAirState(); });
+  showAirState();
   panBtn.addEventListener("click", () => { fc.panMode = !fc.panMode; panBtn.style.borderColor = fc.panMode ? cssVar("--accent") : ""; });
 
   return {
@@ -813,7 +832,7 @@ function bluntTab(shapes) {
   function drawCp(c) {
     const traces = [{ x: c.angle, y: c.cp, mode: "lines", name: "potential flow", line: { color: "#1f6fd1", width: 2 } }];
     if (c.exact) {
-      traces.push({ x: c.theta, y: c.exact, mode: "lines", name: "exact 1 − 4 sin²θ", line: { dash: "dot", color: cssVar("--text") } });
+      traces.push({ x: c.theta, y: c.exact, mode: "lines", name: "exact 1 − 4 sin²θ", line: { dash: "dot", color: cssVar("--text") }, meta: "--text" });
       traces.push({ x: c.theta, y: c.measured, mode: "lines", name: "typical measured (Re≈1e5)", line: { dash: "dash", color: "#d1491f" } });
     }
     const shapes = c.separation == null ? [] : [c.separation, -c.separation].map((x) => (

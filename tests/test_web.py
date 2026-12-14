@@ -1,6 +1,8 @@
 """The browser version: the Python bridge runs in normal Python, and the site builds."""
 import json
 import re
+import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -87,3 +89,16 @@ def test_every_web_graph_has_info_text():
     keys = re.findall(r'(?:chart\(|\b(?:info|cpInfo): )"(\w+)"', app)
     keys += [k for group in re.findall(r"\[([^\]]+)\]\.map\(\(key\) => chart\(", app) for k in re.findall(r"\w+", group)]
     assert len(keys) == 27 and all(info[k] for k in keys)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
+def test_moving_air_travel_times():
+    # fast air takes less time, and stagnant or undefined speeds must not stop the clock
+    check = """
+    const t = travelTimes([9, 0, 1, 2, 3, 4], [9, 0, 0, 0, 0, 0], [9, 1, 1, 3, 0, NaN], 1, 6);
+    if (t.length !== 5 || t[0] !== 0 || t[1] !== 1 || t[2] !== 1.5) throw new Error(t);
+    if (!t.every(Number.isFinite) || !(t[4] - t[3] > t[3] - t[2])) throw new Error(t);
+    """
+    source = (ROOT / "web" / "flowcanvas.js").read_text(encoding="utf-8") + check
+    done = subprocess.run(["node", "--input-type=module"], input=source, encoding="utf-8", capture_output=True)
+    assert done.returncode == 0, done.stderr
