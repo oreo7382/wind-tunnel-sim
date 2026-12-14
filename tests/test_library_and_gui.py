@@ -104,7 +104,7 @@ def test_view_gizmo_snaps_3d_view():
     from windtunnel.gui.widgets import PlotCanvas
 
     app = QApplication.instance() or QApplication([])
-    pc = PlotCanvas(projection="3d")
+    pc = PlotCanvas(projection="3d", info=["wing_3d"])
     pc.resize(600, 400)
     ax = pc.axes[0]
     ax.view_init(elev=22, azim=-125)
@@ -119,4 +119,34 @@ def test_view_gizmo_snaps_3d_view():
     # dragging the triad right and up turns the view the way dragging the plot does
     pc._gizmo.drag(10, 10)
     assert ax.azim < -125 and ax.elev < 22
+    app.processEvents()
+
+
+def test_every_graph_has_info_text():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    from windtunnel.graph_info import GRAPH_INFO
+    from windtunnel.gui.app import MainWindow
+    from windtunnel.gui.flow_view import FlowView
+    from windtunnel.gui.library_dialog import LibraryDialog
+    from windtunnel.gui.widgets import InfoButton, PlotCanvas
+
+    assert all(len(text) > 40 for info in GRAPH_INFO.values() for text in info.values())
+    app = QApplication.instance() or QApplication([])
+    windows = [MainWindow(), LibraryDialog()]
+    shown = set()
+    for win in windows:
+        graphs = [(w, len(w.axes)) for w in win.findChildren(PlotCanvas)] + [(w, 1) for w in win.findChildren(FlowView)]
+        assert graphs
+        for graph, n_plots in graphs:
+            graph.resize(700, 450)
+            graph.canvas.draw()
+            buttons = graph.canvas.findChildren(InfoButton)
+            assert len(buttons) == n_plots
+            for b in buttons:
+                assert b.toolTip()
+                assert graph.canvas.rect().contains(b.geometry())
+                shown.add(b.toolTip())
+    assert len(shown) == len(GRAPH_INFO)  # every text is used, and no two kinds of graph share one
     app.processEvents()

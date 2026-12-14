@@ -1,12 +1,13 @@
 """Reusable Qt widgets: linked slider/spin boxes, flow-condition inputs, results tables."""
 from __future__ import annotations
 
+import html
 import math
 
-from PySide6.QtCore import Qt, Signal, QTimer
+from PySide6.QtCore import QEvent, Qt, Signal, QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QSizePolicy, QSlider, QSpinBox, QPushButton, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QScrollArea,
+    QSizePolicy, QSlider, QSpinBox, QPushButton, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QToolButton, QToolTip, QVBoxLayout, QWidget, QScrollArea,
     QAbstractItemView,
 )
 import numpy as np
@@ -17,6 +18,7 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.text import Text
 
+from ..graph_info import GRAPH_INFO
 from ..physics.atmosphere import Freestream, isa
 
 
@@ -340,10 +342,54 @@ class ViewGizmo(Artist):
         ax.view_init(elev=ax.elev - dy * deg_per_px, azim=ax.azim - dx * deg_per_px, roll=ax.roll)
 
 
-class PlotCanvas(QWidget):
-    """Matplotlib figure with a navigation toolbar."""
+class InfoButton(QToolButton):
+    """Small round "i" that tells what a graph shows, on hover, click or Space."""
 
-    def __init__(self, nrows=1, ncols=1, projection=None, toolbar=True, parent=None, figsize=(6, 4)):
+    def __init__(self, key, parent):
+        super().__init__(parent)
+        self.setText("i")
+        self.setFixedSize(18, 18)
+        self.setCursor(Qt.WhatsThisCursor)
+        self.setAccessibleName("About this graph")
+        self.setToolTip("<br>".join(html.escape(line) for line in GRAPH_INFO[key]["desktop"].split("\n")))
+        # fixed colours: the figure behind it stays white in the dark theme too
+        self.setStyleSheet(
+            "QToolButton { background: white; color: #6b7684; border: 1px solid #a3acb9; border-radius: 9px;"
+            " font: italic bold 12px Georgia, serif; padding: 0; }"
+            " QToolButton:hover, QToolButton:focus { color: #1c2430; border-color: #1c2430; }")
+        self.clicked.connect(self._show)
+
+    def event(self, e):
+        if e.type() in (QEvent.Enter, QEvent.ToolTip):  # at once, without the usual tooltip delay
+            self._show()
+        return e.type() == QEvent.ToolTip or super().event(e)
+
+    def _show(self):
+        if not QToolTip.isVisible() or QToolTip.text() != self.toolTip():
+            QToolTip.showText(self.mapToGlobal(self.rect().center()), self.toolTip(), self)
+
+
+def add_graph_info(canvas, keys):
+    """Give the figure's first len(keys) plots an InfoButton, in the empty corner left of and below the axes.
+    The buttons float over the canvas, so saved pictures do not contain them."""
+    buttons = [InfoButton(key, canvas) for key in keys]
+
+    def place(_event=None):
+        for b, ax in zip(buttons, canvas.figure.axes):
+            if ax.name == "3d":
+                x, y = 6, canvas.height()
+            else:  # 20 px clear of the axes, which leaves room for a tick label centred on the corner
+                box = ax.get_position()
+                x, y = box.x0 * canvas.width() - 38, (1 - box.y0) * canvas.height() + 36
+            b.move(max(2, round(x)), round(min(y, canvas.height() - 4)) - b.height())
+    canvas.mpl_connect("draw_event", place)
+    place()
+
+
+class PlotCanvas(QWidget):
+    """Matplotlib figure with a navigation toolbar. ``info``: the GRAPH_INFO key of each subplot."""
+
+    def __init__(self, nrows=1, ncols=1, projection=None, toolbar=True, parent=None, figsize=(6, 4), *, info):
         super().__init__(parent)
         self.figure = Figure(figsize=figsize, layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.figure)
@@ -368,6 +414,7 @@ class PlotCanvas(QWidget):
         self.canvas.mpl_connect("motion_notify_event", self._gizmo_move)
         self.canvas.mpl_connect("button_release_event", lambda e: setattr(self, "_gizmo_drag", None))
         scroll_zoom(self.canvas)
+        add_graph_info(self.canvas, info)
 
     def reset(self, nrows=1, ncols=1, projection=None):
         self.figure.clear()

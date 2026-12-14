@@ -48,7 +48,7 @@ class LibraryDialog(QDialog):
         self.code = QLineEdit()
         self.code.setPlaceholderText("Any NACA code: 2412, 0012-34, 23015, 24112…")
         use_code = QPushButton("Use NACA code")
-        self.preview = PlotCanvas(toolbar=False, figsize=(5, 2.2))
+        self.preview = PlotCanvas(toolbar=False, figsize=(5, 2.2), info=["airfoil_shape"])
         self.info = QLabel()
         self.info.setWordWrap(True)
         self.count = QLabel()

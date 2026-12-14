@@ -14,6 +14,7 @@ from dataclasses import astuple
 
 import numpy as np
 
+from windtunnel.graph_info import GRAPH_INFO
 from windtunnel.physics import airfoil2d as a2
 from windtunnel.physics import bluntbody as bb
 from windtunnel.physics import compressibility as comp
@@ -165,7 +166,8 @@ def _cp_payload(res: a2.Result):
 def catalog(_args="{}") -> str:
     cat = _catalog_get()
     return json.dumps({"names": [e.name for e in cat.entries], "categories": cat.categories,
-                       "blunt": [b.name for b in shapes.blunt_bodies()]})
+                       "blunt": [b.name for b in shapes.blunt_bodies()],
+                       "graph_info": {k: v["web"] for k, v in GRAPH_INFO.items()}})
 
 
 def airfoil_info(args) -> str:

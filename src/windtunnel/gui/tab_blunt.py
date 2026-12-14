@@ -49,9 +49,9 @@ class BluntTab(QWidget):
         f.addRow(self.show_wake)
         cl.addWidget(g)
 
-        self.panel = SectionPanel(length_label="x / d", y_label="y / d")
-        self.cp_plot = self.panel.add_plot_tab("Surface pressure")
-        self.re_plot = self.panel.add_plot_tab("Drag vs Reynolds number")
+        self.panel = SectionPanel(length_label="x / d", y_label="y / d", info="flow_blunt")
+        self.cp_plot = self.panel.add_plot_tab("Surface pressure", info=["cp_blunt"])
+        self.re_plot = self.panel.add_plot_tab("Drag vs Reynolds number", info=["drag_reynolds"])
 
         self.results = ResultsTable()
         self.warn = WarningsLabel()
