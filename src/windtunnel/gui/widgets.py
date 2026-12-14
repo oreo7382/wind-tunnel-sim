@@ -121,7 +121,7 @@ class FlowConditions(QGroupBox):
         row.addWidget(self.unit)
         self.info = QLabel()
         self.info.setWordWrap(True)
-        self.info.setStyleSheet("color: palette(mid); font-size: 11px;")
+        self.info.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
         form.addRow("Altitude", self.altitude)
         form.addRow("ISA temperature offset", self.dT)
         form.addRow("Speed", row)
