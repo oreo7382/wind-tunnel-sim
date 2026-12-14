@@ -104,6 +104,7 @@ export class FlowCanvas {
     const nLines = field.line_offsets.length - 1;
     this.airTimes = Array.from({ length: nLines }, (_, l) =>
       travelTimes(field.x, field.y, field.state.speed_ratio, ...this._lineRange(l)));
+    this.onDark = Uint8Array.from(field.x, (x, i) => this._isDark(x, field.y[i]));  // per streamline point
     if (this.lineIndex < 0 || this.lineIndex >= nLines || prevLines !== field.line_offsets.length) {
       this.lineIndex = this._defaultLine();
       this.lineFrac = 0.06;
@@ -352,7 +353,7 @@ export class FlowCanvas {
     const full = f.bounds[1] - f.bounds[0];
     const spacing = Math.max(this.view.x1 - this.view.x0, full / 10) / 7;  // limits the count when zoomed far in
     const tail = spacing / 4;
-    ctx.beginPath();
+    const onLight = new Path2D(), onDark = new Path2D();
     this.airTimes.forEach((time, l) => {
       const a = f.line_offsets[l], end = time[time.length - 1];
       const at = (i, s) => {  // pixel position at time s, between points i - 1 and i
@@ -365,19 +366,27 @@ export class FlowCanvas {
       for (let head = (this.airClock + l * 0.618 * spacing) % spacing; head < end; head += spacing) {
         const start = Math.max(head - tail, 0);
         while (time[i] < start) i++;
-        ctx.moveTo(...at(i, start));
-        while (time[i] < head) { ctx.lineTo(t.X(f.x[a + i]), t.Y(f.y[a + i])); i++; }
-        ctx.lineTo(...at(i, head));
+        const path = this.onDark[a + i] ? onDark : onLight;
+        path.moveTo(...at(i, start));
+        while (time[i] < head) { path.lineTo(t.X(f.x[a + i]), t.Y(f.y[a + i])); i++; }
+        path.lineTo(...at(i, head));
       }
     });
-    // the light edge keeps the dark streaks visible on the dark ends of the colour maps
     ctx.lineCap = ctx.lineJoin = "round";
-    ctx.strokeStyle = this.bgImage ? "rgba(255, 255, 255, 0.7)" : css("--plot-bg");
-    ctx.lineWidth = 4.5;
-    ctx.stroke();
-    ctx.strokeStyle = this.bgImage ? "#141a24" : css("--text");
-    ctx.lineWidth = 2.8;
-    ctx.stroke();
+    const stroke = (path, edge, core) => {  // the edge separates a streak from its streamline
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 4.5;
+      ctx.stroke(path);
+      ctx.strokeStyle = core;
+      ctx.lineWidth = 2.8;
+      ctx.stroke(path);
+    };
+    if (this.bgImage) {
+      stroke(onLight, "rgba(255, 255, 255, 0.7)", "#141a24");
+      stroke(onDark, "rgba(20, 26, 36, 0.7)", "#ffffff");
+    } else {
+      stroke(onLight, css("--plot-bg"), css("--text"));
+    }
     ctx.restore();
   }
 
@@ -411,8 +420,19 @@ export class FlowCanvas {
       }
     }
     octx.putImageData(img, 0, 0);
+    this.bgPixels = img.data;
     this.bgImage = off;
     this.bgRange = [lo, hi, g.kind];
+  }
+
+  // Is the background colour at this point dark?
+  _isDark(x, y) {
+    if (!this.bgImage) return false;
+    const [x0, x1, y0, y1] = this.field.bounds, { nx, ny } = this.field.grid;
+    const cell = (u, n) => Math.max(0, Math.min(n - 1, Math.round(u * (n - 1))));
+    const p = (cell((y1 - y) / (y1 - y0), ny) * nx + cell((x - x0) / (x1 - x0), nx)) * 4;
+    const [r, g, b, alpha] = this.bgPixels.subarray(p, p + 4);
+    return alpha > 0 && 0.299 * r + 0.587 * g + 0.114 * b < 110;
   }
 
   draw() {
