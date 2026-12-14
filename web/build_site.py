@@ -29,7 +29,7 @@ def build(out: Path) -> Path:
     out.mkdir(parents=True)
     (out / MARKER).write_text("built by web/build_site.py\n")
     (out / ".nojekyll").write_text("")
-    sources = [WEB / n for n in PAGE_FILES] + [WEB / "py" / "bridge.py", PKG / "__init__.py"]
+    sources = [WEB / n for n in PAGE_FILES] + [WEB / "py" / "bridge.py", PKG / "__init__.py", PKG / "graph_info.py"]
     sources += sorted((PKG / "physics").glob("*.py"))
     version = hashlib.sha256(b"".join(p.read_bytes() for p in sources)).hexdigest()[:10]
     # cache-busting: every reference carries the content hash, so browsers fetch new versions
@@ -51,6 +51,7 @@ def build(out: Path) -> Path:
     with zipfile.ZipFile(out / "windtunnel.zip", "w", zipfile.ZIP_DEFLATED) as z:
         z.write(WEB / "py" / "bridge.py", "bridge.py")
         z.write(PKG / "__init__.py", "windtunnel/__init__.py")
+        z.write(PKG / "graph_info.py", "windtunnel/graph_info.py")
         for path in sorted((PKG / "physics").glob("*.py")):
             z.write(path, f"windtunnel/physics/{path.name}")
     return out

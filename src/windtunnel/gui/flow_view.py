@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..physics.flowfield import trace_streamlines
-from .widgets import PlotCanvas, ResultsTable, combo, fmt, int_spin, scroll_zoom, speed_in
+from .widgets import PlotCanvas, ResultsTable, add_graph_info, combo, fmt, int_spin, scroll_zoom, speed_in
 
 BACKGROUNDS = ("None", "Pressure coefficient Cp", "Speed V/V∞", "Local Mach number")
 _BG_KEY = {"Pressure coefficient Cp": "cp", "Speed V/V∞": "speed_ratio", "Local Mach number": "mach"}
@@ -46,7 +46,7 @@ class _Reversed:
 class FlowView(QWidget):
     probeMoved = Signal()
 
-    def __init__(self, parent=None, length_label="x/c", y_label="y/c"):
+    def __init__(self, parent=None, length_label="x/c", y_label="y/c", *, info):
         super().__init__(parent)
         self.figure = Figure(figsize=(7, 4.5), layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.figure)
@@ -94,6 +94,7 @@ class FlowView(QWidget):
         self.canvas.mpl_connect("button_release_event", self._release)
         self.canvas.mpl_connect("draw_event", self._on_draw)
         scroll_zoom(self.canvas)
+        add_graph_info(self.canvas, [info])
         self.background.currentIndexChanged.connect(lambda *_: self.redraw())
         self.color_lines.toggled.connect(lambda *_: self.redraw())
         self.n_lines.valueChanged.connect(lambda *_: self.set_field(self.field, self.markers, keep_view=True))
@@ -349,7 +350,7 @@ class ProbePanel(QWidget):
         self.table = ResultsTable()
         self.table.setMaximumWidth(330)
         self.quantity = combo([a[0] for a in ALONG])
-        self.plot = PlotCanvas(toolbar=False, figsize=(5, 2.6))
+        self.plot = PlotCanvas(toolbar=False, figsize=(5, 2.6), info=["along_streamline"])
         right = QVBoxLayout()
         top = QHBoxLayout()
         top.addWidget(QLabel("Along the selected streamline:"))
@@ -446,9 +447,9 @@ class ProbePanel(QWidget):
 class SectionPanel(QWidget):
     """Flow view on top, tabbed plots (probe first) underneath."""
 
-    def __init__(self, parent=None, length_label="x/c", y_label="y/c"):
+    def __init__(self, parent=None, length_label="x/c", y_label="y/c", *, info):
         super().__init__(parent)
-        self.view = FlowView(length_label=length_label, y_label=y_label)
+        self.view = FlowView(length_label=length_label, y_label=y_label, info=info)
         self.probe = ProbePanel(self.view)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.probe, "Probe")
@@ -461,7 +462,7 @@ class SectionPanel(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(split)
 
-    def add_plot_tab(self, title, nrows=1, ncols=1):
-        canvas = PlotCanvas(nrows, ncols, figsize=(5, 2.6))
+    def add_plot_tab(self, title, nrows=1, ncols=1, *, info):
+        canvas = PlotCanvas(nrows, ncols, figsize=(5, 2.6), info=info)
         self.tabs.addTab(canvas, title)
         return canvas

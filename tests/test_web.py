@@ -1,5 +1,6 @@
 """The browser version: the Python bridge runs in normal Python, and the site builds."""
 import json
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -77,3 +78,12 @@ def test_site_builds(tmp_path):
     names = zipfile.ZipFile(out / "windtunnel.zip").namelist()
     assert "bridge.py" in names and "windtunnel/physics/airfoil2d.py" in names
     assert "?v=" in (out / "index.html").read_text(encoding="utf-8")
+
+
+def test_every_web_graph_has_info_text():
+    app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert app.count("class: `chart ") == 1 and 'class: "chart' not in app  # charts are only made by chart()
+    info = json.loads(bridge.catalog())["graph_info"]
+    keys = re.findall(r'(?:chart\(|\b(?:info|cpInfo): )"(\w+)"', app)
+    keys += [k for group in re.findall(r"\[([^\]]+)\]\.map\(\(key\) => chart\(", app) for k in re.findall(r"\w+", group)]
+    assert len(keys) == 27 and all(info[k] for k in keys)

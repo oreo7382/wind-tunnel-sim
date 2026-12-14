@@ -152,10 +152,10 @@ class AirfoilTab(QWidget):
         f.addRow("Side", self.surf_side)
         cl.addWidget(g)
 
-        self.panel = SectionPanel()
-        self.cp_plot = self.panel.add_plot_tab("Pressure distribution")
-        self.polar_plot = self.panel.add_plot_tab("Polar", 2, 2)
-        self.bl_plot = self.panel.add_plot_tab("Boundary layer", 1, 3)
+        self.panel = SectionPanel(info="flow_airfoil")
+        self.cp_plot = self.panel.add_plot_tab("Pressure distribution", info=["cp_airfoil"])
+        self.polar_plot = self.panel.add_plot_tab("Polar", 2, 2, info=["polar_cl", "polar_cd", "polar_cm", "polar_ld"])
+        self.bl_plot = self.panel.add_plot_tab("Boundary layer", 1, 3, info=["bl_theta", "bl_h", "bl_cf"])
         self.polar_btn = polar_btn = SweepButton("Compute polar (sweep angle of attack)")
         self.polar_plot.add_toolbar_widget(polar_btn)  # beside the plot icons, leaving height for the plots
 
