@@ -428,10 +428,6 @@ export class FlowCanvas {
     ctx.setTransform(t.dpr, 0, 0, t.dpr, 0, 0);
     ctx.clearRect(0, 0, t.W, t.H);
     this.airCovers = [];
-    const label = (text, x, y) => {
-      ctx.fillText(text, x, y);
-      this.airCovers.push([x - 3, y - 13, ctx.measureText(text).width + 6, 18]);
-    };
     const fg = css("--text"), muted = css("--muted"), body = css("--body");
     // over a coloured background (light in the middle of every colour map) streamlines are drawn dark
     const lineCol = this.bgImage ? "rgba(20, 26, 36, 0.72)" : css("--streamline");
@@ -490,9 +486,6 @@ export class FlowCanvas {
       ctx.moveTo(t.X(0), t.Y(-1));
       ctx.lineTo(t.X(0), t.Y(1));
       ctx.stroke();
-      ctx.fillStyle = fg;
-      ctx.font = "12px system-ui, sans-serif";
-      label("propeller disk", t.X(0) + 6, t.Y(1) - 6);
     }
     // separated-wake sketch (blunt bodies)
     if (f.wake) {
@@ -503,9 +496,6 @@ export class FlowCanvas {
       ctx.closePath();
       ctx.fillStyle = "rgba(224, 80, 80, 0.18)";
       ctx.fill();
-      ctx.fillStyle = "#b02020";
-      ctx.font = "bold 12px system-ui, sans-serif";
-      label("separated wake (real flow, sketch)", t.X(w.label_x), t.Y(0) + 4);
     }
     // bodies
     for (const [ox, oy] of f.outlines) {
@@ -530,6 +520,11 @@ export class FlowCanvas {
       ctx.moveTo(t.X(f.x[a]), t.Y(f.y[a]));
       for (let i = a + 1; i < b; i++) ctx.lineTo(t.X(f.x[i]), t.Y(f.y[i]));
       ctx.stroke();
+    }
+    // labels go over the probe's streamline but under the probe itself
+    if (f.disk) this._label(t, fg, ["propeller disk"], t.X(0) + 6, t.Y(1) - 14);
+    if (f.wake) this._label(t, fg, ["separated wake", "(real flow, sketch)"], t.X(f.wake.label_x), t.Y(0));
+    if (this.probeIndex >= 0) {
       const px = t.X(f.x[this.probeIndex]), py = t.Y(f.y[this.probeIndex]);
       ctx.beginPath();
       ctx.arc(px, py, 8, 0, 2 * Math.PI);
@@ -548,6 +543,22 @@ export class FlowCanvas {
       this._readout(t);
     }
     this._drawAir();
+  }
+
+  // Text in a box, readable on every background colour; (x, y) is the middle of its left edge.
+  _label(t, fg, lines, x, y) {
+    const ctx = this.ctx, right = t.box[0] + t.box[2] - 4;
+    ctx.font = "12px system-ui, sans-serif";
+    const w = Math.max(...lines.map((s) => ctx.measureText(s).width)) + 10, h = 4 + 15 * lines.length;
+    if (x < right) x = Math.min(x, right - w);  // not cut off on narrow screens
+    y -= h / 2;
+    ctx.fillStyle = css("--panel");
+    ctx.globalAlpha = 0.88;
+    ctx.fillRect(x, y, w, h);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = fg;
+    lines.forEach((s, i) => ctx.fillText(s, x + 5, y + 14 + 15 * i));
+    this.airCovers.push([x, y, w, h]);
   }
 
   _arrow(t, i, color) {
@@ -586,7 +597,9 @@ export class FlowCanvas {
     if (!kinds.length) return;
     const ctx = this.ctx;
     const [bx, by, bw, bh] = t.box;
-    const w = 112, h = 8 + 18 * kinds.length;
+    const names = kinds.map((k) => (k === "stagnation" ? "stagnation point" : k));
+    ctx.font = "12px system-ui, sans-serif";
+    const w = 32 + Math.max(...names.map((s) => ctx.measureText(s).width)), h = 8 + 18 * kinds.length;
     const x = bx + bw - w - 6, y = by + bh - h - 6;
     this.airCovers.push([x, y, w, h]);
     ctx.fillStyle = css("--panel");
@@ -596,8 +609,7 @@ export class FlowCanvas {
     kinds.forEach((k, i) => {
       this._marker({ X: () => x + 12, Y: () => y + 13 + 18 * i }, { kind: k, x: 0, y: 0 });
       ctx.fillStyle = fg;
-      ctx.font = "12px system-ui, sans-serif";
-      ctx.fillText(k === "stagnation" ? "stagnation point" : k, x + 24, y + 17 + 18 * i);
+      ctx.fillText(names[i], x + 24, y + 17 + 18 * i);
     });
   }
 
