@@ -14,9 +14,9 @@ worker.onmessage = (event) => {
   const m = event.data;
   if (m.type === "progress") {
     document.getElementById("loading-text").textContent = m.text;
-    document.getElementById("loading-bar").style.width = `${m.pct}%`;
+    document.getElementById("loading-bar").style.transform = `scaleX(${m.pct / 100})`;
   } else if (m.type === "ready") {
-    document.getElementById("loading-bar").style.width = "100%";
+    document.getElementById("loading-bar").style.transform = "scaleX(1)";
     markReady();
   } else if (m.type === "error") {
     const t = document.getElementById("loading-text");
@@ -118,6 +118,7 @@ function plotLayout(extra = {}) {
   const axis = { gridcolor: grid, zerolinecolor: grid, linecolor: grid, automargin: true };
   return {
     paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    colorway: ["#1f6fd1", "#d1491f", "#2a9d4a"],
     font: { color: text, size: 11, family: "system-ui, sans-serif" },
     margin: { l: 50, r: 14, t: 28, b: 40 },
     legend: { orientation: "h", y: -0.38, yanchor: "top", font: { size: 10 } },
@@ -501,7 +502,7 @@ function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOpt
       traces.push({ x: c[side].x, y: c[side].cp, mode: "lines", name: `${side} surface`, line: { color: colors[side], width: 2 } });
       if (c.model === "subsonic") traces.push({ x: c[side].x, y: c[side].cp0, mode: "lines", name: `${side}, incompressible`, line: { color: colors[side], width: 1, dash: "dash" } });
     }
-    if (c.cp_crit != null) traces.push({ x: [0, 1], y: [c.cp_crit, c.cp_crit], mode: "lines", name: `Cp* (sonic) = ${c.cp_crit.toFixed(2)}`, line: { color: "purple", dash: "dot" } });
+    if (c.cp_crit != null) traces.push({ x: [0, 1], y: [c.cp_crit, c.cp_crit], mode: "lines", name: `Cp* (sonic) = ${c.cp_crit.toFixed(2)}`, line: { color: cssVar("--muted"), dash: "dot" }, meta: "--muted" });
     if (surfPoint) traces.push({ x: [surfPoint.x], y: [surfPoint.cp], mode: "markers", name: "surface point", marker: { size: 9, color: "#ff2d2d", line: { color: "#fff", width: 1.5 } } });
     plot(cpChart, traces, { xaxis: { title: { text: "x/c" } }, yaxis: { title: { text: "Cp" }, autorange: "reversed" }, margin: { l: 50, r: 10, t: 10, b: 88 } });
   }
@@ -601,11 +602,11 @@ function airfoilTab() {
       const ld = Array.from(p.cl, (c, i) => (p.cd[i] > 0 ? c / p.cd[i] : NaN));
       const imax = p.cl.indexOf(Math.max(...p.cl));
       plot(polarCharts[0], [{ x: p.alpha, y: p.cl, mode: "lines+markers", name: "viscous", marker: { size: 4 } },
-        { x: p.alpha, y: p.cl_inviscid, mode: "lines", name: "inviscid", line: { dash: "dash", color: "#888" } }],
+        { x: p.alpha, y: p.cl_inviscid, mode: "lines", name: "inviscid", line: { dash: "dash", color: cssVar("--muted") }, meta: "--muted" }],
         { title: { text: `CL max ≈ ${p.cl[imax].toFixed(2)} at ${p.alpha[imax]}°`, font: { size: 12 } }, xaxis: { title: { text: "α [°]" } }, yaxis: { title: { text: "CL" } } });
       plot(polarCharts[1], [{ x: p.cd, y: p.cl, mode: "lines+markers", marker: { size: 4 } }], { xaxis: { title: { text: "CD" } }, yaxis: { title: { text: "CL" } }, showlegend: false });
-      plot(polarCharts[2], [{ x: p.alpha, y: p.cm, mode: "lines+markers", marker: { size: 4, color: "#7a3fd1" }, line: { color: "#7a3fd1" } }], { xaxis: { title: { text: "α [°]" } }, yaxis: { title: { text: "Cm (c/4)" } }, showlegend: false });
-      plot(polarCharts[3], [{ x: p.alpha, y: ld, mode: "lines+markers", marker: { size: 4, color: "#2a9d4a" }, line: { color: "#2a9d4a" } }], { xaxis: { title: { text: "α [°]" } }, yaxis: { title: { text: "L/D" } }, showlegend: false });
+      plot(polarCharts[2], [{ x: p.alpha, y: p.cm, mode: "lines+markers", marker: { size: 4 } }], { xaxis: { title: { text: "α [°]" } }, yaxis: { title: { text: "Cm (c/4)" } }, showlegend: false });
+      plot(polarCharts[3], [{ x: p.alpha, y: ld, mode: "lines+markers", marker: { size: 4 } }], { xaxis: { title: { text: "α [°]" } }, yaxis: { title: { text: "L/D" } }, showlegend: false });
     } catch (err) {
       renderWarnings(L.warnings, [], err.message);
     } finally {
@@ -694,17 +695,17 @@ function wingTab() {
     const common = { xaxis: { title: { text: "2y/b" } }, shapes: vline(0, 1), margin: { l: 52, r: 10, t: 26, b: 88 } };
     plot(spanCharts[0], [{ x: eta, y: S.cl, mode: "lines+markers", marker: { size: 3 }, name: "local cl" },
       { x: stalledEta, y: stalledCl, mode: "markers", marker: { symbol: "x", size: 8, color: "#d03030" }, name: "stalled" },
-      { x: [-1, 1], y: [S.CL, S.CL], mode: "lines", line: { dash: "dot", color: "#888" }, name: "wing CL" }],
+      { x: [-1, 1], y: [S.CL, S.CL], mode: "lines", line: { dash: "dot", color: cssVar("--muted") }, meta: "--muted", name: "wing CL" }],
     { ...common, title: { text: "Section lift coefficient", font: { size: 12 } } });
     plot(spanCharts[1], [{ x: eta, y: S.loading, mode: "lines", name: "this wing" },
-      { x: eta, y: S.elliptic, mode: "lines", line: { dash: "dash", color: "#888" }, name: "elliptic (same CL)" }],
+      { x: eta, y: S.elliptic, mode: "lines", line: { dash: "dash", color: cssVar("--muted") }, meta: "--muted", name: "elliptic (same CL)" }],
     { ...common, title: { text: "Span loading c·cl / c̄", font: { size: 12 } } });
     plot(spanCharts[2], [{ x: eta, y: S.alpha_i, mode: "lines", name: "induced angle αi", line: { color: "#d1491f" } },
       { x: eta, y: S.alpha_eff, mode: "lines", name: "effective angle α_eff", line: { color: "#2a9d4a" } },
-      { x: [-1, 1], y: [S.alpha, S.alpha], mode: "lines", line: { dash: "dot", color: "#888" }, name: "geometric α" }],
+      { x: [-1, 1], y: [S.alpha, S.alpha], mode: "lines", line: { dash: "dot", color: cssVar("--muted") }, meta: "--muted", name: "geometric α" }],
     { ...common, title: { text: "Angles [°]", font: { size: 12 } } });
-    plot(spanCharts[3], [{ x: eta, y: S.chord, mode: "lines", name: "chord [m]", line: { color: "#7a3fd1" } },
-      { x: eta, y: S.cd, mode: "lines", name: "profile cd", yaxis: "y2", line: { color: "#c08000" } }],
+    plot(spanCharts[3], [{ x: eta, y: S.chord, mode: "lines", name: "chord [m]" },
+      { x: eta, y: S.cd, mode: "lines", name: "profile cd", yaxis: "y2", line: { color: "#d1491f" } }],
     { ...common, title: { text: "Chord and section drag", font: { size: 12 } },
       yaxis2: { overlaying: "y", side: "right", gridcolor: "rgba(0,0,0,0)", color: cssVar("--text") } });
   }
@@ -761,11 +762,11 @@ function propTab() {
     const common = { xaxis: { title: { text: "r / R" } }, margin: { l: 56, r: 10, t: 26, b: 88 },
       shapes: [{ type: "line", x0: r.station_x, x1: r.station_x, y0: 0, y1: 1, yref: "paper", line: { color: "#ff2d2d", width: 1 } }] };
     plot(loadCharts[0], [{ x: d.x, y: d.dT, mode: "lines", name: "dT/dr" }], { ...common, title: { text: "Thrust per unit radius [N/m]", font: { size: 12 } }, showlegend: false });
-    plot(loadCharts[1], [{ x: d.x, y: d.dQ, mode: "lines", line: { color: "#d1491f" }, name: "dQ/dr" }], { ...common, title: { text: "Torque per unit radius [N·m/m]", font: { size: 12 } }, showlegend: false });
+    plot(loadCharts[1], [{ x: d.x, y: d.dQ, mode: "lines", name: "dQ/dr" }], { ...common, title: { text: "Torque per unit radius [N·m/m]", font: { size: 12 } }, showlegend: false });
     plot(loadCharts[2], [{ x: d.x, y: d.alpha, mode: "lines", name: "angle of attack α" }, { x: d.x, y: d.phi, mode: "lines", name: "inflow angle φ" },
       { x: d.x, y: d.beta, mode: "lines", line: { dash: "dash" }, name: "blade angle β" }], { ...common, title: { text: "Angles [°]", font: { size: 12 } } });
-    plot(loadCharts[3], [{ x: d.x, y: d.mach, mode: "lines", line: { color: "#7a3fd1" }, name: "section Mach" },
-      { x: [d.x[0], d.x[d.x.length - 1]], y: [0.85, 0.85], mode: "lines", line: { dash: "dot", color: "#d03030" }, name: "0.85 (losses grow)" }],
+    plot(loadCharts[3], [{ x: d.x, y: d.mach, mode: "lines", name: "section Mach" },
+      { x: [d.x[0], d.x[d.x.length - 1]], y: [0.85, 0.85], mode: "lines", line: { dash: "dot", color: cssVar("--muted") }, meta: "--muted", name: "0.85 (losses grow)" }],
     { ...common, title: { text: "Relative Mach number W/a", font: { size: 12 } } });
   }
 
@@ -777,8 +778,8 @@ function propTab() {
       const m = await call("prop_map", params());
       const common = { xaxis: { title: { text: "advance ratio J" } }, showlegend: false, margin: { l: 52, r: 10, t: 26, b: 44 } };
       plot(mapCharts[0], [{ x: m.J, y: m.CT, mode: "lines+markers", marker: { size: 4 } }], { ...common, title: { text: "Thrust coefficient CT", font: { size: 12 } } });
-      plot(mapCharts[1], [{ x: m.J, y: m.CP, mode: "lines+markers", marker: { size: 4, color: "#d1491f" }, line: { color: "#d1491f" } }], { ...common, title: { text: "Power coefficient CP", font: { size: 12 } } });
-      plot(mapCharts[2], [{ x: m.J, y: m.eta, mode: "lines+markers", marker: { size: 4, color: "#2a9d4a" }, line: { color: "#2a9d4a" } }], { ...common, title: { text: "Efficiency η", font: { size: 12 } }, yaxis: { range: [0, 1] } });
+      plot(mapCharts[1], [{ x: m.J, y: m.CP, mode: "lines+markers", marker: { size: 4 } }], { ...common, title: { text: "Power coefficient CP", font: { size: 12 } } });
+      plot(mapCharts[2], [{ x: m.J, y: m.eta, mode: "lines+markers", marker: { size: 4 } }], { ...common, title: { text: "Efficiency η", font: { size: 12 } }, yaxis: { range: [0, 1] } });
     } catch (err) {
       renderWarnings(L.warnings, [], err.message);
     } finally {

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
+from matplotlib import rcParams
 from matplotlib.patches import Polygon
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
@@ -185,13 +186,13 @@ class BluntTab(QWidget):
         r = self.result
         ax = self.cp_plot.reset()[0]
         o = np.argsort(r.angle)
-        ax.plot(r.angle[o], r.cp[o], color="#1f6fd1", label="potential flow")
+        ax.plot(r.angle[o], r.cp[o], color="C0", label="potential flow")
         if r.body.meta.get("shape") == "cylinder" and abs(r.spin_ratio) < 1e-9:
             th = np.radians(np.linspace(0, 180, 181))
-            ax.plot(np.degrees(th), 1 - 4 * np.sin(th) ** 2, ":", color="k", label="exact 1 − 4 sin²θ")
+            ax.plot(np.degrees(th), 1 - 4 * np.sin(th) ** 2, ":", color=rcParams["text.color"], label="exact 1 − 4 sin²θ")
             # typical measured subcritical distribution (base pressure plateau)
             meas = np.where(np.degrees(th) < 70, 1 - 4 * np.sin(th) ** 2 * 0.62, -1.2)
-            ax.plot(np.degrees(th), np.maximum(meas, -1.2), "--", color="#d1491f", label="typical measured (Re≈1e5)")
+            ax.plot(np.degrees(th), np.maximum(meas, -1.2), "--", color="C1", label="typical measured (Re≈1e5)")
         if r.separation_angle is not None:
             ax.axvline(r.separation_angle, color="r", lw=0.8, label="laminar separation (Thwaites)")
             ax.axvline(-r.separation_angle, color="r", lw=0.8)

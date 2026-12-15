@@ -4,13 +4,16 @@ from __future__ import annotations
 import html
 import math
 
+from cycler import cycler
 from PySide6.QtCore import QEvent, Qt, Signal, QTimer
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+    QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
     QSizePolicy, QSlider, QSpinBox, QPushButton, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QToolButton, QToolTip, QVBoxLayout, QWidget, QScrollArea,
     QAbstractItemView,
 )
 import numpy as np
+from matplotlib import rcParams
 from matplotlib.artist import Artist
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.colors import to_rgb
@@ -20,6 +23,27 @@ from matplotlib.text import Text
 
 from ..graph_info import GRAPH_INFO
 from ..physics.atmosphere import Freestream, isa
+
+
+def blend(t):
+    """Colour t of the way from the window background (0) to the window text (1), as #rrggbb."""
+    p = QApplication.palette()
+    bg, fg = p.color(QPalette.Window).getRgb()[:3], p.color(QPalette.WindowText).getRgb()[:3]
+    return "#%02x%02x%02x" % tuple(round(b + (f - b) * t) for b, f in zip(bg, fg))
+
+
+def match_graphs_to_palette():
+    """Draw the graphs in the window's colours, so a dark theme does not get glaring white figures.
+    Call once after the QApplication exists."""
+    dark = QApplication.palette().color(QPalette.Window).lightness() < 128
+    rcParams.update({
+        "figure.facecolor": blend(0), "axes.facecolor": blend(0), "legend.facecolor": blend(0),
+        "text.color": blend(0.9), "axes.labelcolor": blend(0.9), "xtick.color": blend(0.7), "ytick.color": blend(0.7),
+        "axes.edgecolor": blend(0.4), "grid.color": blend(0.2), "legend.edgecolor": blend(0.3),
+        **{f"axes3d.{a}axis.panecolor": blend(0.06) for a in "xyz"},
+        # one blue for single-series graphs; orange and green only where a graph compares series
+        "axes.prop_cycle": cycler(color=["#5aa2ff", "#e8794a", "#4cc38a"] if dark else ["#1f6fd1", "#d1491f", "#2a9d4a"]),
+    })
 
 
 class ValueSlider(QWidget):
@@ -352,11 +376,10 @@ class InfoButton(QToolButton):
         self.setCursor(Qt.WhatsThisCursor)
         self.setAccessibleName("About this graph")
         self.setToolTip("<br>".join(html.escape(line) for line in GRAPH_INFO[key]["desktop"].split("\n")))
-        # fixed colours: the figure behind it stays white in the dark theme too
-        self.setStyleSheet(
-            "QToolButton { background: white; color: #6b7684; border: 1px solid #a3acb9; border-radius: 9px;"
-            " font: italic bold 12px Georgia, serif; padding: 0; }"
-            " QToolButton:hover, QToolButton:focus { color: #1c2430; border-color: #1c2430; }")
+        self.setStyleSheet(  # the figure behind it uses the window colours, see match_graphs_to_palette
+            f"QToolButton {{ background: {blend(0)}; color: {blend(0.6)}; border: 1px solid {blend(0.4)};"
+            " border-radius: 9px; font: 600 12px; padding: 0; }"
+            f" QToolButton:hover, QToolButton:focus {{ color: {blend(0.95)}; border-color: {blend(0.95)}; }}")
         self.clicked.connect(self._show)
 
     def event(self, e):
@@ -478,7 +501,7 @@ class PlotCanvas(QWidget):
         return ax.annotate(  # flip the box toward the middle so it stays inside the plot
             text, (x, y), xytext=(-10 if fx > 0.6 else 10, -10 if fy > 0.6 else 10), textcoords="offset points",
             ha="right" if fx > 0.6 else "left", va="top" if fy > 0.6 else "bottom", multialignment="left",
-            fontsize=8, zorder=20 if pinned else 21,
+            fontsize=8, zorder=20 if pinned else 21, color="#141a24",  # dark text on the white box in any theme
             annotation_clip=False,
             bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="0.2" if pinned else "0.6", alpha=0.95))
 
@@ -582,15 +605,15 @@ def check(text, checked=True) -> QCheckBox:
 
 
 class SweepButton(QPushButton):
-    """Prominent muted-teal button for the 'Compute ...' sweeps. Once a sweep has run, a settings
+    """Prominent button, in the system accent colour, for the 'Compute ...' sweeps. Once a sweep has run, a settings
     change relabels it 'Update graphs' until it is run again."""
 
     def __init__(self, text):
         super().__init__(text)
         self._text, self._ran = text, False
         self.setStyleSheet(
-            "QPushButton { background: #2f7d78; color: white; font-weight: bold;"
-            " border: 1px solid #2f7d78; border-radius: 4px; padding: 6px 12px; }"
+            "QPushButton { background: palette(highlight); color: palette(highlighted-text); font-weight: 600;"
+            " border: 1px solid palette(highlight); border-radius: 6px; padding: 8px 16px; }"
             " QPushButton:hover { border-color: palette(text); }"
             " QPushButton:pressed { background: palette(dark); color: palette(text); }"
             " QPushButton:disabled { background: palette(mid); border-color: palette(mid); }")

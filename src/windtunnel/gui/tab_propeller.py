@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
+from matplotlib import rcParams
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QSplitter, QTabWidget,
@@ -158,15 +159,15 @@ class PropellerTab(QWidget):
         axes = self.loading.reset(2, 2)
         axes[0].plot(x, r.dT, label="dT/dr [N/m]")
         axes[0].set_ylabel("thrust per unit radius [N/m]")
-        axes[1].plot(x, r.dQ, color="#d1491f")
+        axes[1].plot(x, r.dQ, color="C0")
         axes[1].set_ylabel("torque per unit radius [N·m/m]")
         axes[2].plot(x, r.alpha, label="angle of attack α")
         axes[2].plot(x, r.phi, label="inflow angle φ")
         axes[2].plot(x, np.degrees(r.geometry.blade_angle(r.r)), "--", label="blade angle β")
         axes[2].set_ylabel("angle [°]")
         axes[2].legend(fontsize=7)
-        axes[3].plot(x, r.mach, color="#7a3fd1", label="section Mach")
-        axes[3].axhline(0.85, color="r", ls=":", lw=1, label="0.85 (losses grow)")
+        axes[3].plot(x, r.mach, color="C0", label="section Mach")
+        axes[3].axhline(0.85, color="0.5", ls=":", lw=1, label="0.85 (losses grow)")
         axes[3].set_ylabel("relative Mach number")
         axes[3].legend(fontsize=7)
         for ax in axes:
@@ -197,7 +198,7 @@ class PropellerTab(QWidget):
             ax.plot_surface(np.array(X), np.array(Y), np.array(Z), color="#8a93a6", linewidth=0, alpha=0.95)
         t = np.linspace(0, 2 * np.pi, 60)
         hub = g.hub_ratio * g.radius
-        ax.plot(np.zeros_like(t), hub * np.cos(t), hub * np.sin(t), color="k")
+        ax.plot(np.zeros_like(t), hub * np.cos(t), hub * np.sin(t), color=rcParams["text.color"])
         ax.plot(np.zeros_like(t), g.radius * np.cos(t), g.radius * np.sin(t), color="0.6", ls=":")
         R = g.radius
         ax.set_xlim(-R, R)
@@ -223,7 +224,7 @@ class PropellerTab(QWidget):
         markers = bl_markers(res) if res.model != "supersonic" else []
         self.blade.view.set_field(res.flow, markers, keep_view=True)
         ax = self.blade_cp.reset()[0]
-        for mask, name, color in ((res.upper, "suction side", "#1f6fd1"), (~res.upper, "pressure side", "#d1491f")):
+        for mask, name, color in ((res.upper, "suction side", "C0"), (~res.upper, "pressure side", "C1")):
             o = np.argsort(res.x[mask])
             ax.plot(res.x[mask][o], res.cp[mask][o], color=color, label=name)
         ax.invert_yaxis()
@@ -284,15 +285,15 @@ class PropellerTab(QWidget):
         axes = self.perf.reset(1, 3)
         axes[0].plot(data[:, 0], data[:, 1], "o-", ms=3)
         axes[0].set_ylabel("CT")
-        axes[1].plot(data[:, 0], data[:, 2], "o-", ms=3, color="#d1491f")
+        axes[1].plot(data[:, 0], data[:, 2], "o-", ms=3, color="C0")
         axes[1].set_ylabel("CP")
-        axes[2].plot(data[:, 0], data[:, 3], "o-", ms=3, color="#2a9d4a")
+        axes[2].plot(data[:, 0], data[:, 3], "o-", ms=3, color="C0")
         axes[2].set_ylabel("efficiency η")
         axes[2].set_ylim(0, 1)
         for ax in axes:
             ax.set_xlabel("advance ratio J")
             ax.grid(alpha=0.3)
             ax.axvline(self.result.J, color="r", lw=0.6)
-            ax.axhline(0, color="k", lw=0.5)
+            ax.axhline(0, color=rcParams["text.color"], lw=0.5)
         self.perf.draw()
         self.sweep_btn.ran()

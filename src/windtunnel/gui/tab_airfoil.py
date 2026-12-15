@@ -274,14 +274,14 @@ class AirfoilTab(QWidget):
             return
         ax = self.cp_plot.reset()[0]
         up = r.upper
-        for mask, name, color in ((up, "upper", "#1f6fd1"), (~up, "lower", "#d1491f")):
+        for mask, name, color in ((up, "upper", "C0"), (~up, "lower", "C1")):
             o = np.argsort(r.x[mask])
             ax.plot(r.x[mask][o], r.cp[mask][o], color=color, lw=1.8, label=f"{name} surface")
             if r.model == "subsonic":
                 ax.plot(r.x[mask][o], r.cp0[mask][o], color=color, lw=0.9, ls="--",
                         label=f"{name}, incompressible" if name == "upper" else None)
         if r.model != "incompressible" and r.mach > 0.2:
-            ax.axhline(r.cp_crit, color="purple", ls=":", lw=1.2, label=f"Cp* (sonic) = {r.cp_crit:.2f}")
+            ax.axhline(r.cp_crit, color="0.5", ls=":", lw=1.2, label=f"Cp* (sonic) = {r.cp_crit:.2f}")
         if marker:
             ax.plot([marker[0]], [marker[1]], "o", ms=8, mfc="#ff2d2d", mec="white", label="surface point")
         ax.invert_yaxis()
@@ -300,13 +300,13 @@ class AirfoilTab(QWidget):
             axes[0].text(0.5, 0.5, "Viscous effects are off", ha="center", transform=axes[0].transAxes)
             self.bl_plot.draw()
             return
-        for b, name, color in ((r.bl_upper, "upper", "#1f6fd1"), (r.bl_lower, "lower", "#d1491f")):
+        for b, name, color in ((r.bl_upper, "upper", "C0"), (r.bl_lower, "lower", "C1")):
             axes[0].plot(b.x, b.theta * 1000, color=color, label=name)
             axes[1].plot(b.x, b.H, color=color)
             axes[2].plot(b.x, b.cf * b.ue ** 2 * 1000, color=color)
         axes[0].set_ylabel("θ / c  ×1000")
         axes[1].set_ylabel("shape factor H")
-        axes[1].axhline(2.0, color="r", ls=":", lw=1)
+        axes[1].axhline(2.0, color="0.5", ls=":", lw=1)
         axes[2].set_ylabel("Cf ×1000 (free-stream q)")
         for ax in axes:
             ax.set_xlabel("x/c")
@@ -333,10 +333,10 @@ class AirfoilTab(QWidget):
         axes[1].plot(cd, clv, "o-", ms=3)
         axes[1].set_xlabel("CD")
         axes[1].set_ylabel("CL")
-        axes[2].plot(a, cm, "o-", ms=3, color="#7a3fd1")
+        axes[2].plot(a, cm, "o-", ms=3, color="C0")
         axes[2].set_xlabel("α [°]")
         axes[2].set_ylabel("Cm (c/4)")
-        axes[3].plot(a, clv / np.where(cd > 0, cd, np.nan), "o-", ms=3, color="#2a9d4a")
+        axes[3].plot(a, clv / np.where(cd > 0, cd, np.nan), "o-", ms=3, color="C0")
         axes[3].set_xlabel("α [°]")
         axes[3].set_ylabel("L/D")
         for ax in axes:
