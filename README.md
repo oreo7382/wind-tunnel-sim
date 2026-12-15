@@ -35,7 +35,7 @@ Other features:
   number a wave-drag estimate is added.
 * **Draggable probe** on any streamline, with a live plot of the whole streamline (speed, Mach, Cp,
   pressure, temperature, density).
-* **Moving air** (browser version): streaks travel along the streamlines at the local relative speed, with a
+* **Moving air**: streaks travel along the streamlines at the local relative speed, with a
   pause button.
 * **Airfoil library** with about 1,000 built-in airfoils: every common NACA 4-digit, 4-digit-modified and
   5-digit section (including reflexed ones), Joukowski, Kármán-Trefftz, supersonic biconvex and double

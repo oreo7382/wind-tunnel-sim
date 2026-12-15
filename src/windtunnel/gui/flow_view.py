@@ -9,11 +9,11 @@ history of the selected streamline with the probe position marked.
 from __future__ import annotations
 
 import numpy as np
-from matplotlib import rcParams
+from matplotlib import colormaps, rcParams
 from matplotlib.collections import LineCollection
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QHBoxLayout, QLabel, QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
@@ -24,9 +24,16 @@ from .widgets import PlotCanvas, ResultsTable, add_graph_info, combo, fmt, int_s
 BACKGROUNDS = ("None", "Pressure coefficient Cp", "Speed V/V∞", "Local Mach number")
 _BG_KEY = {"Pressure coefficient Cp": "cp", "Speed V/V∞": "speed_ratio", "Local Mach number": "mach"}
 _BG_CMAP = {"cp": "RdBu_r", "speed_ratio": "viridis", "mach": "plasma"}
+CROSSING_SECONDS = 5  # time that air at V∞ takes to cross the picture, whatever the real airspeed
 ALONG = (("Speed V/V∞", "speed_ratio", ""), ("Speed", "speed", "m/s"), ("Local Mach", "mach", ""),
          ("Pressure coefficient Cp", "cp", ""), ("Static pressure", "pressure", "kPa"),
          ("Temperature", "temperature", "K"), ("Density", "density", "kg/m³"))
+
+
+def travel_times(line, speed_ratio):
+    """Time the air needs to reach each point of a streamline, in lengths travelled at V∞."""
+    v = np.nan_to_num(np.maximum(speed_ratio, 0.05), nan=0.05)  # air near a stagnation point would never get past it
+    return np.concatenate([[0.0], np.cumsum(2 * np.hypot(*np.diff(line, axis=0).T) / (v[:-1] + v[1:]))])
 
 
 class _Reversed:
@@ -61,6 +68,10 @@ class FlowView(QWidget):
         self.color_lines = QCheckBox("Colour by speed")
         self.snap = QCheckBox("Probe follows streamlines")
         self.snap.setChecked(True)
+        self.moving_air = QCheckBox("Moving air")
+        self.moving_air.setToolTip("Streaks travel along the streamlines at the local speed: "
+                                   "V∞ always crosses the picture in the same time.")
+        self.moving_air.setChecked(True)
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Background"))
         controls.addWidget(self.background)
@@ -68,6 +79,7 @@ class FlowView(QWidget):
         controls.addWidget(self.n_lines)
         controls.addWidget(self.color_lines)
         controls.addWidget(self.snap)
+        controls.addWidget(self.moving_air)
         controls.addStretch(1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -90,6 +102,14 @@ class FlowView(QWidget):
         self._owner = None
         self._n_seeded = 0
         self._probe_art = self._hi_art = self._text_art = None
+        self._air = []  # per seeded streamline: (points, travel times, state at the points)
+        self._air_dark = None  # per streamline: which points lie on a dark part of the background
+        self._air_edge = self._air_core = None
+        self._air_clock = 0.0
+        self._air_timer = QTimer(self)
+        self._air_timer.setInterval(33)
+        self._air_timer.timeout.connect(self._air_tick)
+        self._air_timer.start()
         self.canvas.mpl_connect("button_press_event", self._press)
         self.canvas.mpl_connect("motion_notify_event", self._motion)
         self.canvas.mpl_connect("button_release_event", self._release)
@@ -98,6 +118,7 @@ class FlowView(QWidget):
         add_graph_info(self.canvas, [info])
         self.background.currentIndexChanged.connect(lambda *_: self.redraw())
         self.color_lines.toggled.connect(lambda *_: self.redraw())
+        self.moving_air.toggled.connect(lambda *_: self._blit())  # clears the streaks when switched off
         self.n_lines.valueChanged.connect(lambda *_: self.set_field(self.field, self.markers, keep_view=True))
 
     # ------------------------------------------------------------------ scene
@@ -112,6 +133,10 @@ class FlowView(QWidget):
         self.lines = trace_streamlines(field, field.seeds(self.n_lines.value()),
                                        step=(field.bounds[1] - field.bounds[0]) / 260)
         self._n_seeded = len(self.lines)
+        self._air = []
+        for l in self.lines:
+            st = field.state(l[:, 0], l[:, 1])
+            self._air.append((l, travel_times(l, np.asarray(st["speed_ratio"], float)), st))
         self._rebuild_point_index()
         if self.locked_line is not None and self.locked_line >= len(self.lines):
             self.locked_line = None
@@ -153,6 +178,7 @@ class FlowView(QWidget):
         ax = self.ax
         bg = self.background.currentText()
         ink = "k" if bg != "None" else rcParams["text.color"]  # dark lines on the light contours, else the theme's text
+        self._air_dark = None
         if bg != "None":
             key = _BG_KEY[bg]
             X, Y, Z = f.scalar_grid(key)
@@ -167,6 +193,9 @@ class FlowView(QWidget):
                              extend="neither", alpha=0.9)
             cb = self.figure.colorbar(cs, ax=ax, shrink=0.85, pad=0.01)
             cb.set_label(bg)
+            cmap, lo, hi = colormaps[_BG_CMAP[key]], levels[0], levels[-1]
+            self._air_dark = [cmap((np.clip(np.asarray(st[key], float), lo, hi) - lo) / (hi - lo))[:, :3]
+                              @ (0.299, 0.587, 0.114) < 0.5 for _l, _t, st in self._air]
         if self.lines:
             if self.color_lines.isChecked():
                 segs, vals = [], []
@@ -208,7 +237,12 @@ class FlowView(QWidget):
         ax.set_aspect("equal", adjustable="box")
         ax.set_xlabel(self.length_label)
         ax.set_ylabel(self.y_label)
-        # animated probe artists (drawn with blitting)
+        # animated moving air and probe artists (drawn with blitting); the edge separates a streak from its streamline
+        self._air_edge = LineCollection([], linewidths=3.4, capstyle="round", joinstyle="round", animated=True, zorder=8)
+        self._air_core = LineCollection([], linewidths=2.1, capstyle="round", joinstyle="round", animated=True,
+                                        zorder=8)
+        ax.add_collection(self._air_edge, autolim=False)
+        ax.add_collection(self._air_core, autolim=False)
         (self._hi_art,) = ax.plot([], [], color="#ff2d2d", lw=2.2, animated=True, zorder=9)
         (self._probe_art,) = ax.plot([], [], "o", ms=11, mfc="#ff2d2d", mec="white", mew=2, animated=True, zorder=11)
         self._text_art = ax.text(0.01, 0.99, "", transform=ax.transAxes, va="top", ha="left", fontsize=9,
@@ -305,7 +339,43 @@ class FlowView(QWidget):
         self._bg = self.canvas.copy_from_bbox(self.figure.bbox)
         self._draw_animated()
 
+    def _air_tick(self):
+        if self.field is None or self._air_core is None or not self.moving_air.isChecked() \
+                or not self.canvas.isVisible():
+            return
+        x0, x1 = self.ax.get_xlim()
+        self._air_clock += self._air_timer.interval() / 1000 * (x1 - x0) / CROSSING_SECONDS
+        self._blit()
+
+    def _update_air(self):
+        """Short streaks, evenly spaced in time along each streamline: fast air gives long streaks far apart."""
+        f = self.field
+        x0, x1 = self.ax.get_xlim()
+        spacing = max(x1 - x0, (f.bounds[1] - f.bounds[0]) / 10) / 7  # limits the count when zoomed far in
+        segs, dark = [], []
+        for n, (line, time, _st) in enumerate(self._air):
+            # the golden ratio staggers neighbouring lines, so the streaks do not line up in columns
+            heads = np.arange((self._air_clock + n * 0.618 * spacing) % spacing, time[-1], spacing)
+            s = np.maximum(heads - spacing / 4, 0)[:, None] + np.linspace(0, 1, 6) * (spacing / 4)
+            s = np.minimum(s, heads[:, None])
+            segs.extend(np.stack([np.interp(s, time, line[:, 0]), np.interp(s, time, line[:, 1])], axis=-1))
+            if self._air_dark is not None:
+                dark.extend(self._air_dark[n][np.minimum(np.searchsorted(time, heads), len(time) - 1)])
+        self._air_edge.set_segments(segs)
+        self._air_core.set_segments(segs)
+        if self._air_dark is None:
+            self._air_edge.set_color(self.ax.get_facecolor())
+            self._air_core.set_color(rcParams["text.color"])
+        else:
+            dark = np.asarray(dark, bool)[:, None]
+            self._air_edge.set_color(np.where(dark, (0.08, 0.1, 0.14, 0.7), (1, 1, 1, 0.7)))
+            self._air_core.set_color(np.where(dark, (1, 1, 1, 1), (0.08, 0.1, 0.14, 1)))
+
     def _draw_animated(self):
+        if self._air_core is not None and self.field is not None and self.moving_air.isChecked():
+            self._update_air()
+            self.ax.draw_artist(self._air_edge)
+            self.ax.draw_artist(self._air_core)
         for art in (self._hi_art, self._probe_art, self._text_art):
             if art is not None:
                 self.ax.draw_artist(art)

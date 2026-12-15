@@ -79,6 +79,13 @@ def test_gui_smoke():
     view.move_probe_to(0.25, 0.1)
     over = view.probe_state()["speed"]
     assert over > upstream
+    # the moving air: streaks exist and move forward as the clock runs
+    view._blit()
+    before = np.vstack(view._air_core.get_segments())
+    view._air_clock += 0.01
+    view._blit()
+    after = np.vstack(view._air_core.get_segments())
+    assert len(before) and len(after) and not np.array_equal(before, after)
     # right-click locks the probe to its streamline; dragging far away stays on it
     from types import SimpleNamespace
     rclick = SimpleNamespace(inaxes=view.ax, button=3, xdata=0.25, ydata=0.1)
