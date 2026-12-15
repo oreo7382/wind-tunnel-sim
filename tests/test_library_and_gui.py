@@ -86,6 +86,10 @@ def test_gui_smoke():
     view._blit()
     after = np.vstack(view._air_core.get_segments())
     assert len(before) and len(after) and not np.array_equal(before, after)
+    # changing the background or line colouring keeps the probe on screen
+    view.background.setCurrentIndex(0)
+    view.color_lines.setChecked(True)
+    assert np.allclose(view._probe_art.get_xydata()[0], view.probe_xy)
     # right-click locks the probe to its streamline; dragging far away stays on it
     from types import SimpleNamespace
     rclick = SimpleNamespace(inaxes=view.ax, button=3, xdata=0.25, ydata=0.1)

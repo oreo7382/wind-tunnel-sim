@@ -116,8 +116,9 @@ class FlowView(QWidget):
         self.canvas.mpl_connect("draw_event", self._on_draw)
         scroll_zoom(self.canvas)
         add_graph_info(self.canvas, [info])
-        self.background.currentIndexChanged.connect(lambda *_: self.redraw())
-        self.color_lines.toggled.connect(lambda *_: self.redraw())
+        # redraw() starts the probe artists empty, so put the probe back on them
+        self.background.currentIndexChanged.connect(lambda *_: (self.redraw(), self._update_probe()))
+        self.color_lines.toggled.connect(lambda *_: (self.redraw(), self._update_probe()))
         self.moving_air.toggled.connect(lambda *_: self._blit())  # clears the streaks when switched off
         self.n_lines.valueChanged.connect(lambda *_: self.set_field(self.field, self.markers, keep_view=True))
 
