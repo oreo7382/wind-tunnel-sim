@@ -4,8 +4,14 @@ name: tests
 # then runs the physics validation tests and an off-screen smoke test of the GUI.
 on:
   push:
+    branches: [main]  # other branches are tested through their pull request, so each commit runs once
   pull_request:
   workflow_dispatch:
+
+# a new push to a pull request cancels its older run; runs on main always finish
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
