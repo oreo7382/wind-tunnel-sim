@@ -9,6 +9,7 @@ history of the selected streamline with the probe position marked.
 from __future__ import annotations
 
 import numpy as np
+from matplotlib import rcParams
 from matplotlib.collections import LineCollection
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
@@ -151,6 +152,7 @@ class FlowView(QWidget):
         self.ax = self.figure.add_subplot(111)
         ax = self.ax
         bg = self.background.currentText()
+        ink = "k" if bg != "None" else rcParams["text.color"]  # dark lines on the light contours, else the theme's text
         if bg != "None":
             key = _BG_KEY[bg]
             X, Y, Z = f.scalar_grid(key)
@@ -179,21 +181,21 @@ class FlowView(QWidget):
                     cb = self.figure.colorbar(lc, ax=ax, shrink=0.85, pad=0.01)
                     cb.set_label("Speed V/V∞ (incompressible field)")
             else:
-                ax.add_collection(LineCollection(self.lines, colors="k", linewidths=0.8, alpha=0.75))
+                ax.add_collection(LineCollection(self.lines, colors=ink, linewidths=0.8, alpha=0.75))
             # direction arrows
             for l in self.lines[::3]:
                 k = len(l) // 4
                 if 0 < k < len(l) - 1:
                     ax.annotate("", xy=l[k + 1], xytext=l[k],
-                                arrowprops=dict(arrowstyle="->", color="k", lw=0.8))
+                                arrowprops=dict(arrowstyle="->", color=ink, lw=0.8))
         for ox, oy in f.outlines:
             ax.fill(ox, oy, color="#4a4f57", zorder=5)
             ax.plot(ox, oy, color="k", lw=0.8, zorder=6)
         for mx, my in f.annotations.get("mach_lines", []):
             ax.plot(mx, my, "--", color="#d03030", lw=1.0, zorder=4)
         if f.annotations.get("disk"):
-            ax.plot([0, 0], [-1, 1], color="#303030", lw=4, solid_capstyle="butt", zorder=6)
-            ax.text(0.05, 1.05, "propeller disk", fontsize=8, zorder=7)
+            ax.plot([0, 0], [-1, 1], color=ink, lw=4, solid_capstyle="butt", zorder=6)
+            ax.text(0.05, 1.05, "propeller disk", fontsize=8, color=ink, zorder=7)
         for mx, my, style, label in self.markers:
             ax.plot([mx], [my], linestyle="none", zorder=8, label=label, **style)
         if self.markers:
@@ -210,7 +212,7 @@ class FlowView(QWidget):
         (self._hi_art,) = ax.plot([], [], color="#ff2d2d", lw=2.2, animated=True, zorder=9)
         (self._probe_art,) = ax.plot([], [], "o", ms=11, mfc="#ff2d2d", mec="white", mew=2, animated=True, zorder=11)
         self._text_art = ax.text(0.01, 0.99, "", transform=ax.transAxes, va="top", ha="left", fontsize=9,
-                                 family="monospace", animated=True, zorder=12,
+                                 family="monospace", animated=True, zorder=12, color="#141a24",
                                  bbox=dict(boxstyle="round", fc="white", ec="0.6", alpha=0.9))
         self.canvas.draw()
 
@@ -431,7 +433,7 @@ class ProbePanel(QWidget):
         ps = v.probe_state()
         py = ps[k] / (1000 if k == "pressure" else 1)
         ax = self.plot.reset()[0]
-        ax.plot(x, y, color="#1f6fd1", lw=1.6)
+        ax.plot(x, y, color="C0", lw=1.6)
         ax.axhline(y[0], color="0.5", ls=":", lw=1, label="free stream")
         ax.plot([v.probe_xy[0]], [py], "o", ms=8, mfc="#ff2d2d", mec="white")
         ax.axvline(v.probe_xy[0], color="#ff2d2d", lw=0.8, alpha=0.6)

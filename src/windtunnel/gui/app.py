@@ -97,6 +97,8 @@ def main(argv=None):
     app = QApplication(sys.argv if argv is None else argv)
     app.setApplicationName("Virtual Wind Tunnel")
     app.setWindowIcon(QIcon(str(ICON)))
+    from .widgets import match_graphs_to_palette
+    match_graphs_to_palette()
     win = MainWindow()
     win.show()
     return app.exec()

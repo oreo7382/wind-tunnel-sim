@@ -222,14 +222,14 @@ class WingTab(QWidget):
         axes[1].plot(eta, load, label="this wing")
         axes[1].plot(eta, ell, "--", color="0.4", label="elliptic (same CL)")
         axes[1].set_ylabel("span loading c·cl / c̄")
-        axes[2].plot(eta, r.alpha_i, color="#d1491f", label="induced angle αi")
-        axes[2].plot(eta, r.alpha_eff, color="#2a9d4a", label="effective angle α_eff")
+        axes[2].plot(eta, r.alpha_i, color="C1", label="induced angle αi")
+        axes[2].plot(eta, r.alpha_eff, color="C0", label="effective angle α_eff")
         axes[2].axhline(r.alpha_deg, color="0.5", ls=":", label="geometric α (root)")
         axes[2].set_ylabel("angle [°]")
-        axes[3].plot(eta, r.chord, color="#7a3fd1", label="chord")
+        axes[3].plot(eta, r.chord, color="C0", label="chord")
         axes[3].set_ylabel("chord [m]")
         ax2 = axes[3].twinx()
-        ax2.plot(eta, r.cd, color="#c08000", label="profile cd")
+        ax2.plot(eta, r.cd, color="C1", label="profile cd")
         ax2.set_ylabel("section cd")
         for ax in axes:
             ax.set_xlabel("2y/b")
@@ -259,7 +259,7 @@ class WingTab(QWidget):
         markers = bl_markers(res) if res.model != "supersonic" else []
         self.section_panel.view.set_field(res.flow, markers, keep_view=True)
         ax = self.section_cp.reset()[0]
-        for mask, name, color in ((res.upper, "upper", "#1f6fd1"), (~res.upper, "lower", "#d1491f")):
+        for mask, name, color in ((res.upper, "upper", "C0"), (~res.upper, "lower", "C1")):
             o = np.argsort(res.x[mask])
             ax.plot(res.x[mask][o], res.cp[mask][o], color=color, label=name)
         ax.invert_yaxis()
@@ -341,7 +341,7 @@ class WingTab(QWidget):
         axes[1].set_xlabel("CD")
         axes[1].set_ylabel("CL")
         axes[1].legend(fontsize=8)
-        axes[2].plot(alphas, data[:, 0] / data[:, 1], "o-", ms=3, color="#2a9d4a")
+        axes[2].plot(alphas, data[:, 0] / data[:, 1], "o-", ms=3, color="C0")
         axes[2].set_xlabel("α [°]")
         axes[2].set_ylabel("L/D")
         for ax in axes:
