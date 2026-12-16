@@ -3,25 +3,23 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (
-    QApplication, QFormLayout, QGroupBox, QHBoxLayout, QSplitter, QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QSplitter, QVBoxLayout, QWidget
 
 from ..physics import airfoil2d as a2
 from ..physics import compressibility as comp
 from .flow_view import SectionPanel
 from .library_dialog import AirfoilChooser
 from .widgets import (
-    Debouncer, FlowConditions, ResultsTable, ValueSlider, WarningsLabel, check, combo, fmt, int_spin,
+    Collapsible, Debouncer, FlowConditions, ResultsPanel, ValueSlider, check, combo, fmt, int_spin,
     SweepButton, scroll_panel, spin,
 )
 
 
-class ModelOptions(QGroupBox):
-    """Physics model options shared by the airfoil, wing and propeller tabs."""
+class ModelOptions(Collapsible):
+    """Physics model options shared by the airfoil, wing and propeller tabs; folded away at first."""
 
     def __init__(self, title="Physics model", show_flow_model=True, parent=None):
-        super().__init__(title, parent)
+        super().__init__(title, parent, folded=True)
         form = QFormLayout(self)
         self.flow_model = combo(a2.FLOW_MODELS)
         self.correction = combo(comp.CORRECTIONS)
@@ -116,7 +114,7 @@ class AirfoilTab(QWidget):
         controls = QWidget()
         cl = QVBoxLayout(controls)
 
-        g = QGroupBox("Airfoil")
+        g = Collapsible("Airfoil")
         f = QFormLayout(g)
         self.chooser = AirfoilChooser("NACA 2412")
         self.panels = int_spin(60, 400, 160)
@@ -124,7 +122,7 @@ class AirfoilTab(QWidget):
         f.addRow("Panels", self.panels)
         cl.addWidget(g)
 
-        g = QGroupBox("Angle of attack")
+        g = Collapsible("Angle of attack")
         v = QVBoxLayout(g)
         self.alpha = ValueSlider(-20, 25, 4.0, 0.5, 1, " °")
         v.addWidget(self.alpha)
@@ -133,7 +131,7 @@ class AirfoilTab(QWidget):
         self.flow = FlowConditions(speed=50.0)
         cl.addWidget(self.flow)
 
-        g = QGroupBox("Model size")
+        g = Collapsible("Model size", folded=True)
         f = QFormLayout(g)
         self.chord = spin(0.01, 50, 1.0, 0.1, 3, " m")
         self.span = spin(0.01, 100, 1.0, 0.5, 2, " m")
@@ -144,7 +142,7 @@ class AirfoilTab(QWidget):
         self.model = ModelOptions()
         cl.addWidget(self.model)
 
-        g = QGroupBox("Surface point")
+        g = Collapsible("Surface point", folded=True)
         f = QFormLayout(g)
         self.surf_x = ValueSlider(0.0, 1.0, 0.25, 0.01, 2)
         self.surf_side = combo(["Upper surface", "Lower surface"])
@@ -159,13 +157,8 @@ class AirfoilTab(QWidget):
         self.polar_btn = polar_btn = SweepButton("Compute polar (sweep angle of attack)")
         self.polar_plot.add_toolbar_widget(polar_btn)  # beside the plot icons, leaving height for the plots
 
-        self.results = ResultsTable()
-        self.warn = WarningsLabel()
-        right = QWidget()
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(self.warn)
-        rl.addWidget(self.results, 1)
+        right = ResultsPanel({'Forces', 'Coefficients'})
+        self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
 
         split = QSplitter(Qt.Horizontal)
         split.addWidget(scroll_panel(controls))
@@ -185,6 +178,7 @@ class AirfoilTab(QWidget):
         self.flow.unit.currentTextChanged.connect(self.panel.view.set_speed_unit)
         self.model.connect(self._update)
         self.chooser.changed.connect(self._new_geometry)
+        self.chooser.changed.connect(self.skeleton.hold)  # a new airfoil takes a moment to solve
         self.panels.valueChanged.connect(self._new_geometry)
         self.surf_x.valueChanged.connect(lambda *_: self._fill_results())
         self.surf_side.currentIndexChanged.connect(lambda *_: self._fill_results())
@@ -217,6 +211,7 @@ class AirfoilTab(QWidget):
         self._fill_results()
         self._plot_cp()
         self._plot_bl()
+        self.skeleton.reveal()
 
     def _fill_results(self):
         r = self.result
@@ -320,7 +315,8 @@ class AirfoilTab(QWidget):
             sec = self.section()
             fs = self.flow.freestream()
             settings = self.model.settings(chord=self.chord.value(), span=self.span.value())
-            p = a2.polar(sec, fs, settings, np.arange(-12.0, 24.5, 1.0))
+            parts = self.polar_btn.run(np.arange(-12.0, 24.5, 1.0), lambda a: a2.polar(sec, fs, settings, [a]))
+            p = {k: np.concatenate([part[k] for part in parts]) for k in parts[0]}
         finally:
             QApplication.restoreOverrideCursor()
         axes = self.polar_plot.reset(2, 2)

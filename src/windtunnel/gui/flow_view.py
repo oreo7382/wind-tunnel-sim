@@ -14,11 +14,10 @@ from matplotlib.collections import LineCollection
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QLabel, QSplitter, QTabWidget, QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QFormLayout, QHBoxLayout, QLabel, QSplitter, QToolButton, QVBoxLayout, QWidget
 
 from ..physics.flowfield import trace_streamlines
+from .motion import OriginMenu, Toggle, tab_widget
 from .widgets import PlotCanvas, ResultsTable, add_graph_info, combo, fmt, int_spin, scroll_zoom, speed_in
 
 BACKGROUNDS = ("None", "Pressure coefficient Cp", "Speed V/V∞", "Local Mach number")
@@ -65,26 +64,30 @@ class FlowView(QWidget):
 
         self.background = combo(BACKGROUNDS, 1)
         self.n_lines = int_spin(5, 120, 34)
-        self.color_lines = QCheckBox("Colour by speed")
-        self.snap = QCheckBox("Probe follows streamlines")
+        self.color_lines = Toggle("Colour by speed")
+        self.snap = Toggle("Probe follows streamlines")
         self.snap.setChecked(True)
-        self.moving_air = QCheckBox("Moving air")
+        self.moving_air = Toggle("Moving air")
         self.moving_air.setToolTip("Streaks travel along the streamlines at the local speed: "
                                    "V∞ always crosses the picture in the same time.")
         self.moving_air.setChecked(True)
-        controls = QHBoxLayout()
-        controls.addWidget(QLabel("Background"))
-        controls.addWidget(self.background)
-        controls.addWidget(QLabel("Streamlines"))
-        controls.addWidget(self.n_lines)
-        controls.addWidget(self.color_lines)
-        controls.addWidget(self.snap)
-        controls.addWidget(self.moving_air)
-        controls.addStretch(1)
+        # the picture's display settings live in a menu at the end of the toolbar, out of the way until wanted
+        self.display_button = QToolButton()
+        self.display_button.setText("Display  ▾")
+        self.display_button.setToolTip("Background colours, streamlines, moving air and the probe")
+        self.display_menu = OriginMenu(self.display_button)
+        form = QFormLayout(self.display_menu)
+        form.setContentsMargins(16, 14, 16, 14)
+        form.setVerticalSpacing(10)
+        form.addRow("Background", self.background)
+        form.addRow("Streamlines", self.n_lines)
+        form.addRow(self.color_lines)
+        form.addRow(self.snap)
+        form.addRow(self.moving_air)
+        self.toolbar.addWidget(self.display_button)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.toolbar)
-        lay.addLayout(controls)
         lay.addWidget(self.canvas, 1)
 
         self.field = None
@@ -524,7 +527,7 @@ class SectionPanel(QWidget):
         super().__init__(parent)
         self.view = FlowView(length_label=length_label, y_label=y_label, info=info)
         self.probe = ProbePanel(self.view)
-        self.tabs = QTabWidget()
+        self.tabs = tab_widget()
         self.tabs.addTab(self.probe, "Probe")
         split = QSplitter(Qt.Vertical)
         split.addWidget(self.view)

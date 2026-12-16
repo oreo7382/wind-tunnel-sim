@@ -4,10 +4,7 @@ from __future__ import annotations
 import numpy as np
 from matplotlib import rcParams
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (
-    QApplication, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QSplitter, QTabWidget,
-    QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QLabel, QSplitter, QVBoxLayout, QWidget
 
 from ..physics import airfoil2d as a2
 from ..physics import propeller as pr
@@ -16,8 +13,8 @@ from .flow_view import SectionPanel
 from .library_dialog import AirfoilChooser
 from .tab_airfoil import SECTIONS, ModelOptions, bl_markers
 from .widgets import (
-    Debouncer, FlowConditions, PlotCanvas, ResultsTable, ValueSlider, WarningsLabel, fmt, int_spin,
-    SweepButton, scroll_panel, spin,
+    Collapsible, Debouncer, FlowConditions, PlotCanvas, ResultsPanel, ValueSlider, fmt, int_spin,
+    SweepButton, scroll_panel, spin, tab_widget,
 )
 
 
@@ -27,13 +24,13 @@ class PropellerTab(QWidget):
         controls = QWidget()
         cl = QVBoxLayout(controls)
 
-        g = QGroupBox("Blade section (airfoil)")
+        g = Collapsible("Blade section (airfoil)")
         f = QFormLayout(g)
         self.chooser = AirfoilChooser("NACA 4412")
         f.addRow(self.chooser)
         cl.addWidget(g)
 
-        g = QGroupBox("Propeller geometry")
+        g = Collapsible("Propeller geometry")
         f = QFormLayout(g)
         self.diameter = spin(0.05, 8.0, 1.8, 0.05, 3, " m")
         self.hub = spin(0.05, 0.5, 0.15, 0.01, 2)
@@ -53,7 +50,7 @@ class PropellerTab(QWidget):
         f.addRow("Blade elements", self.n_el)
         cl.addWidget(g)
 
-        g = QGroupBox("Operating point")
+        g = Collapsible("Operating point")
         v = QFormLayout(g)
         self.rpm = ValueSlider(100, 30000, 2400, 50, 0, " rpm")
         v.addRow("Rotational speed", self.rpm)
@@ -64,13 +61,13 @@ class PropellerTab(QWidget):
         self.model.stall.setText("Stall model in section polar")
         cl.addWidget(self.model)
 
-        g = QGroupBox("Display")
+        g = Collapsible("Display", folded=True)
         f = QFormLayout(g)
         self.station = ValueSlider(0.2, 0.98, 0.75, 0.01, 2)
         f.addRow("Blade section r/R", self.station)
         cl.addWidget(g)
 
-        self.tabs = QTabWidget()
+        self.tabs = tab_widget()
         self.slip = SectionPanel(length_label="x / R", y_label="r / R", info="flow_slipstream")
         self.loading = PlotCanvas(2, 2, info=["prop_thrust", "prop_torque", "prop_angles", "prop_mach"])
         self.perf = PlotCanvas(1, 3, info=["map_ct", "map_cp", "map_eta"])
@@ -85,13 +82,8 @@ class PropellerTab(QWidget):
         self.tabs.addTab(self.perf, "Performance map")
         self.tabs.addTab(self.view3d, "3D view")
 
-        self.results = ResultsTable()
-        self.warn = WarningsLabel()
-        right = QWidget()
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(self.warn)
-        rl.addWidget(self.results, 1)
+        right = ResultsPanel({'Performance'})
+        self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
 
         split = QSplitter(Qt.Horizontal)
         split.addWidget(scroll_panel(controls))
@@ -111,6 +103,7 @@ class PropellerTab(QWidget):
             self.flow.unit.currentTextChanged.connect(v.set_speed_unit)
         self.model.connect(self._update)
         self.chooser.changed.connect(self._update)
+        self.chooser.changed.connect(self.skeleton.hold)
         self.station.valueChanged.connect(Debouncer(self._update_section, 80))
         btn.clicked.connect(self.compute_map)
 
@@ -152,6 +145,7 @@ class PropellerTab(QWidget):
             self._update_section()
         finally:
             QApplication.restoreOverrideCursor()
+        self.skeleton.reveal()
 
     def _draw_loading(self):
         r = self.result
@@ -279,7 +273,8 @@ class PropellerTab(QWidget):
             fs = self.flow.freestream()
             pd = m.geo.pitch / m.geo.diameter
             j = np.linspace(0.0, pd * 1.25, 18)
-            data = m.sweep_advance_ratio(self.rpm.value(), fs, self.model.settings(), j)
+            rpm, settings = self.rpm.value(), self.model.settings()
+            data = np.vstack(self.sweep_btn.run(j, lambda J: m.sweep_advance_ratio(rpm, fs, settings, [J])))
         finally:
             QApplication.restoreOverrideCursor()
         axes = self.perf.reset(1, 3)

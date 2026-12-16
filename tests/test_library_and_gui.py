@@ -161,3 +161,65 @@ def test_every_graph_has_info_text():
                 shown.add(b.toolTip())
     assert len(shown) == len(GRAPH_INFO)  # every text is used, and no two kinds of graph share one
     app.processEvents()
+
+
+def test_folding_search_and_animated_controls():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import QRectF
+    from PySide6.QtWidgets import QApplication, QFormLayout, QLabel
+    from windtunnel.gui.motion import PillTabBar, Skeleton, SweepButton
+    from windtunnel.gui.widgets import Collapsible, ResultsTable
+
+    app = QApplication.instance() or QApplication([])
+    # results: only the named sections start open; a heading click opens one, and that survives a refresh
+    t = ResultsTable({"Coefficients"})
+    rows = [("Flow",), ("Mach number", "0.15"), ("Coefficients",), ("Lift coefficient CL", "0.67")]
+    t.set_rows(rows)
+
+    def shown():
+        return [t.item(i, 0).text() for i in range(t.rowCount()) if not t.isRowHidden(i) and t.item(i, 0).text()]
+    assert shown() == ["▸ Flow", "▾ Coefficients", "Lift coefficient CL"]
+    t._toggle(0)
+    t.set_rows(rows)
+    assert "Mach number" in shown()
+    t.filter("LIFT")  # search ignores folding and case
+    assert shown() == ["▾ Coefficients", "Lift coefficient CL"]
+    t.filter("")
+    assert len(shown()) == 4
+    # a folded box hides its rows once it is shown, and brings them back when opened
+    box = Collapsible("Model", folded=True)
+    QFormLayout(box).addRow("Rule", QLabel("Karman-Tsien"))
+    box.show()
+    app.processEvents()
+    assert box.is_folded() and not any(w.isVisible() for w in box.findChildren(QLabel))
+    box.set_folded(False)
+    assert all(w.isVisible() for w in box.findChildren(QLabel))
+    # the sweep button runs the work and ends on a full bar
+    b = SweepButton("Compute")
+    b.show()
+    assert b.run([1, 2, 3], lambda v: v * v) == [1, 4, 9] and b._progress == 1.0
+    # the tab pill's leading edge moves ahead of its trailing edge, then it lands on the new tab
+    bar = PillTabBar()
+    for name in "abc":
+        bar.addTab(name)
+    bar.resize(300, 30)
+    bar.show()
+    app.processEvents()
+    bar.repaint()
+    start = bar.pill()
+    bar.setCurrentIndex(2)
+    bar._step(0.3)
+    mid = bar.pill()
+    assert mid.right() - start.right() > mid.left() - start.left()
+    bar._step(1.0)
+    assert bar.pill() == QRectF(bar.tabRect(2)).adjusted(2, 3, -2, -3)
+    # the skeleton covers its widget until reveal() sweeps it away
+    host = QLabel("content")
+    host.resize(200, 100)
+    host.show()
+    sk = Skeleton(host)
+    assert sk.isVisible() and sk.geometry() == host.rect()
+    sk.reveal()
+    sk._sweep.setCurrentTime(sk._sweep.duration())
+    assert sk.isHidden()

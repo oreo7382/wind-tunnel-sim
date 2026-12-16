@@ -291,10 +291,288 @@ function viewGizmo(el, home) {
   };
 }
 
+// ------------------------------------------------------------------ animated controls
+// Timings and easing follow the desktop app (src/windtunnel/gui/motion.py).
+const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)");
+const clamp01 = (t) => Math.min(1, Math.max(0, t));
+const linear = (t) => t;
+const outCubic = (t) => 1 - (1 - clamp01(t)) ** 3;
+const outBack = (t) => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2;
+const inOutCubic = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
+const inOutQuad = (t) => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2);
+let uid = 0;
+
+// Calls step(ease(t)) on every frame while t runs from 0 to 1 in ms; a newer tween on the same owner stops this one.
+// With reduced motion it goes straight to the end. Resolves when it ends or is stopped.
+function tween(owner, ms, ease, step) {
+  const id = (owner._tween = (owner._tween || 0) + 1);
+  if (REDUCED_MOTION.matches || ms <= 0) { step(ease(1)); return Promise.resolve(); }
+  return new Promise((done) => {
+    const t0 = performance.now();
+    const frame = (now) => {
+      if (owner._tween !== id) return done();
+      const t = Math.min(1, (now - t0) / ms);
+      step(ease(t));
+      if (t < 1) requestAnimationFrame(frame); else done();
+    };
+    requestAnimationFrame(frame);
+  });
+}
+const stopTween = (owner) => { owner._tween = (owner._tween || 0) + 1; };
+
+// Check box drawn as a switch. The knob stretches while it slides, then lands round with a small squash.
+function toggleSwitch(text, checked, onChange) {
+  const input = h("input", { type: "checkbox", role: "switch", id: `switch-${++uid}`, checked });
+  const knob = h("span", { class: "knob" });
+  let pos = +checked; // 0 off, 1 on; overshoots a little on landing
+  const place = () => {
+    const s = Math.sin(Math.PI * pos), k = 12;
+    // stretched along the slide in mid-flight; past the end (the overshoot) it squashes against the wall
+    const [w, ht] = s > 0 ? [k * (1 + 0.9 * s), k * (1 - 0.15 * s)] : [k * (1 + 0.45 * s), k * (1 - 0.45 * s)];
+    const cx = 9 + clamp01(pos) * 16;
+    Object.assign(knob.style, { width: `${w}px`, height: `${ht}px`, left: `${cx - w / 2}px`, top: `${9 - ht / 2}px` });
+  };
+  place();
+  input.addEventListener("change", () => {
+    const from = pos, to = +input.checked;
+    tween(knob, 340, outBack, (e) => { pos = from + (to - from) * e; place(); });
+    onChange();
+  });
+  return { input, label: h("label", { class: "switch", for: input.id }, input, h("span", { class: "track" }, knob), text) };
+}
+
+// Settings group whose title folds it away to the title alone: click it, or Tab to it and press Space or Enter.
+function foldGroup(parent, title, folded = false) {
+  const body = h("div", { class: "group-body", id: `group-${++uid}`, hidden: folded });
+  const btn = h("button", { type: "button", class: "fold", "aria-expanded": String(!folded), "aria-controls": body.id,
+    onclick: () => { body.hidden = !body.hidden; btn.setAttribute("aria-expanded", String(!body.hidden)); } }, title);
+  parent.append(h("div", { class: "group" }, h("h3", {}, btn), body));
+  return body;
+}
+
+// Two-column table of named results; heading rows split it into sections that fold away on a click.
+// open: starts of the titles of the sections open at first, or null for all. A query shows only matching rows.
+function resultsTable(open = null) {
+  return Object.assign(h("table", { class: "results" }), { open, closed: null, query: "" });
+}
+
 function renderRows(table, rows) {
-  table.replaceChildren(...rows.map((r) => (r.length === 1
-    ? h("tr", { class: "head" }, h("td", { colspan: 2 }, r[0]))
-    : h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1])))));
+  if (!table.closed) { // sections are remembered by number, as some titles carry live values
+    const heads = rows.filter((r) => r.length === 1).map((r) => r[0]);
+    table.closed = new Set(table.open ? heads.flatMap((t, k) => (table.open.some((n) => t.startsWith(n)) ? [] : [k])) : []);
+  }
+  let sec = -1;
+  table.replaceChildren(...rows.map((r) => {
+    if (r.length > 1) return Object.assign(h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1])), { sec });
+    const k = ++sec;
+    const btn = h("button", { type: "button", class: "fold", title: "Show or hide these rows", onclick: () => {
+      table.closed[table.closed.has(k) ? "delete" : "add"](k);
+      showRows(table);
+    } }, r[0]);
+    return Object.assign(h("tr", { class: "head" }, h("td", { colspan: 2 }, btn)), { sec: k });
+  }));
+  showRows(table);
+}
+
+// With a query, only the rows whose name or value contains it (all of a section whose title does), folded or not;
+// without one, the headings and the rows of the open sections.
+function showRows(table) {
+  const q = table.query.trim().toLowerCase();
+  const rows = [...table.rows];
+  const isHead = (tr) => tr.classList.contains("head");
+  const hit = (tr) => q && [...tr.cells].map((c) => c.textContent).join(" ").toLowerCase().includes(q);
+  const heads = new Set(rows.filter((tr) => isHead(tr) && hit(tr)).map((tr) => tr.sec));
+  const found = new Set([...heads, ...rows.filter((tr) => !isHead(tr) && hit(tr)).map((tr) => tr.sec)]);
+  for (const tr of rows) {
+    tr.hidden = q ? !(found.has(tr.sec) && (isHead(tr) || heads.has(tr.sec) || hit(tr))) : !isHead(tr) && table.closed.has(tr.sec);
+    if (isHead(tr)) tr.querySelector("button").setAttribute("aria-expanded", String(!table.closed.has(tr.sec)));
+  }
+}
+
+// Magnifier button that grows leftward into a search field, the icon sliding along with the field's left edge.
+// Escape, or leaving it empty, shrinks it back.
+function searchExpand(hint, onQuery) {
+  const SIZE = 28, FULL = 200;
+  const input = h("input", { type: "search", class: "search", "aria-label": hint, title: hint, spellcheck: "false" });
+  const NS = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(NS, "svg");
+  icon.setAttribute("viewBox", "-7 -7 14 14");
+  icon.setAttribute("class", "search-icon");
+  icon.innerHTML = '<circle cx="-1.5" cy="-1.5" r="4.5"/><line x1="1.8" y1="1.8" x2="5.5" y2="5.5"/>';
+  let t = 0;
+  const step = (v) => {
+    t = v;
+    input.style.width = `${SIZE + (FULL - SIZE) * outCubic(t)}px`;
+    input.placeholder = t >= 0.99 ? hint : "";
+  };
+  const open = (opening) => {
+    const from = t, to = +opening;
+    tween(input, 420 * Math.abs(to - from), linear, (e) => step(from + (to - from) * e));
+  };
+  input.addEventListener("focus", () => open(true));
+  input.addEventListener("blur", () => { if (!input.value) open(false); });
+  input.addEventListener("input", () => onQuery(input.value));
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    input.value = "";
+    onQuery("");
+    input.blur();
+  });
+  step(0);
+  return h("span", { class: "search-box" }, input, icon);
+}
+
+// Grey placeholder rows with a passing shimmer, laid over the results until the first ones arrive.
+// reveal() sends the shimmer across once more and the results appear behind it, so there is no hard swap.
+function skeleton(box) {
+  const BAND = 110;
+  const bones = h("div", { class: "bones" }, Array.from({ length: 14 }, (_, i) => (i % 6 === 0 // a section heading
+    ? h("div", { class: "bone-row head" }, h("i", { style: "width: 55%" }))
+    : h("div", { class: "bone-row" }, h("i", { style: `width: ${50 + 5 * ((i * 7) % 9)}%` }),
+      h("i", { style: `width: ${30 + 6 * ((i * 5) % 9)}%` })))));
+  const shine = h("div", { class: "shine" });
+  const el = h("div", { class: "skeleton", "aria-hidden": "true" }, bones, shine);
+  box.append(el);
+  let revealing = false;
+  const hold = () => {
+    stopTween(el);
+    revealing = false;
+    el.hidden = false;
+    box.classList.add("waiting");
+    bones.style.clipPath = shine.style.left = shine.style.animation = "";
+  };
+  hold();
+  return {
+    hold,
+    reveal() {
+      if (el.hidden || revealing) return;
+      revealing = true;
+      const w = el.clientWidth;
+      shine.style.animation = "none";
+      tween(el, 700, inOutQuad, (e) => {
+        const x = -BAND / 2 + e * (w + BAND);
+        bones.style.clipPath = `inset(0 0 0 ${Math.max(0, x)}px)`; // behind the band the results already show
+        shine.style.left = `${x - BAND / 2}px`;
+      }).then(() => {
+        if (!revealing) return; // held again meanwhile
+        revealing = false;
+        el.hidden = true;
+        box.classList.remove("waiting");
+      });
+    },
+  };
+}
+
+// Prominent button for the "Compute …" sweeps. It leans toward the cursor, its label further still;
+// while a sweep runs (run) it becomes the sweep's progress bar, then turns back into a button.
+function sweepButton(text, onClick) {
+  const PAD = 8; // room around the button to lean into; the cursor pulls it from there already
+  const fill = h("span", { class: "sweep-fill" });
+  const body = h("span", { class: "sweep-body" }, fill);
+  const label = h("span", { class: "sweep-label" }, text);
+  const lit = h("span", { class: "sweep-label lit", "aria-hidden": "true" }, text);
+  const words = h("span", { class: "sweep-text" }, label, lit);
+  const btn = h("button", { type: "button", class: "sweep" }, body, h("span", { class: "sizer", "aria-hidden": "true" }, text), words);
+  const pad = h("span", { class: "sweep-pad" }, btn);
+  const lean = (x, y) => { btn.style.setProperty("--lx", `${x}px`); btn.style.setProperty("--ly", `${y}px`); };
+  pad.addEventListener("pointermove", (ev) => {
+    if (ev.pointerType !== "mouse") return;
+    const r = pad.getBoundingClientRect(), k = (d, size) => Math.max(-1, Math.min(1, d / (size / 2)));
+    lean(k(ev.clientX - r.left - r.width / 2, r.width) * (PAD - 2), k(ev.clientY - r.top - r.height / 2, r.height) * (PAD / 2));
+  });
+  pad.addEventListener("pointerleave", () => lean(0, 0));
+
+  let morph = 0, progress = 0, busy = false; // morph: 0 button, 1 progress bar
+  const paint = () => {
+    const m = morph, H = btn.offsetHeight;
+    body.style.top = body.style.bottom = `${22 * m}%`; // the bar is slimmer
+    body.style.borderRadius = `${6 + ((H * (1 - 0.44 * m)) / 2 - 6) * m}px`;
+    body.style.background = `color-mix(in srgb, var(--track) ${100 * m}%, var(--accent))`;
+    fill.style.width = `${m > 0 ? 100 * progress : 0}%`;
+    // the label cross-fades to the progress text and back; as a bar, it changes colour where the fill passes under it
+    label.textContent = lit.textContent = m < 0.5 ? text : `Computing…  ${Math.round(progress * 100)} %`;
+    const under = m < 0.5 ? 100 : 100 * progress;
+    lit.style.clipPath = `inset(0 ${100 - under}% 0 0)`;
+    label.style.clipPath = `inset(0 0 0 ${under}%)`;
+    words.style.opacity = Math.abs(1 - 2 * m);
+    btn.classList.toggle("bar", m > 0);
+  };
+  const morphTo = (to, ms) => { const from = morph; return tween(btn, ms, inOutCubic, (e) => { morph = from + (to - from) * e; paint(); }); };
+  paint();
+  btn.addEventListener("click", () => { if (!busy) onClick(); });
+
+  // Returns [await fn(v) for v in values], showing the progress on the button meanwhile.
+  pad.run = async (values, fn) => {
+    const out = [];
+    busy = true;
+    progress = 0;
+    btn.setAttribute("aria-disabled", "true");
+    await morphTo(1, 240); // let the button become the bar before the work starts
+    try {
+      for (const [i, v] of values.entries()) {
+        out.push(await fn(v));
+        progress = (i + 1) / values.length;
+        paint();
+      }
+    } finally {
+      busy = false;
+      progress = 1;
+      btn.removeAttribute("aria-disabled");
+      morphTo(0, 420); // a full bar is the button's own colour: it just turns back
+    }
+    return out;
+  };
+  return pad;
+}
+// The sweeps run one point per call, so the button can show their progress; this joins the parts back up.
+const joinSweep = (parts) => Object.fromEntries(Object.keys(parts[0]).map((k) => [k, parts.flatMap((p) => Array.from(p[k]))]));
+
+// Menu panel that grows out of the button that opens it, instead of appearing from nowhere.
+function originMenu(text, title, ...content) {
+  const btn = h("button", { type: "button", title, "aria-haspopup": "true", "aria-expanded": "false" }, text);
+  const panel = h("div", { class: "menu", id: `menu-${++uid}`, hidden: true }, ...content);
+  btn.setAttribute("aria-controls", panel.id);
+  const wrap = h("span", { class: "menu-wrap" }, btn, panel);
+  const close = (refocus) => {
+    if (panel.hidden) return;
+    panel.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+    if (refocus) btn.focus();
+  };
+  btn.addEventListener("click", () => {
+    if (!panel.hidden) return close(false);
+    panel.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    const W = panel.offsetWidth, H = panel.offsetHeight, p = panel.getBoundingClientRect(), b = btn.getBoundingClientRect();
+    const o = { l: b.left - p.left, t: b.top - p.top, r: b.right - p.left, b: b.bottom - p.top }; // the button, in the panel's coordinates
+    tween(panel, 260, outCubic, (t) => {
+      const l = Math.max(0, o.l * (1 - t)), top = Math.max(0, o.t * (1 - t));
+      const r = Math.min(W, o.r + (W - o.r) * t), bottom = Math.min(H, o.b + (H - o.b) * t);
+      panel.style.clipPath = `inset(${top}px ${W - r}px ${H - bottom}px ${l}px round 8px)`;
+      panel.style.opacity = 0.2 + 0.8 * t;
+    });
+    panel.querySelector("select, input")?.focus();
+  });
+  document.addEventListener("pointerdown", (ev) => { if (!wrap.contains(ev.target)) close(false); });
+  wrap.addEventListener("focusout", (ev) => { if (ev.relatedTarget && !wrap.contains(ev.relatedTarget)) close(false); });
+  wrap.addEventListener("keydown", (ev) => { if (ev.key === "Escape") close(true); });
+  return wrap;
+}
+
+// Pill behind the current tab of a tab bar. On a switch its leading edge sets off first and its trailing edge
+// catches up, so it stretches toward the new tab and then contracts onto it.
+function placePill(bar, glide = true) {
+  if (!bar.pill) {
+    bar.pill = bar.insertBefore(h("span", { class: "pill", "aria-hidden": "true" }), bar.firstChild);
+    new ResizeObserver(() => placePill(bar, false)).observe(bar); // also places it when a hidden bar is shown
+  }
+  const pill = bar.pill, btn = bar.querySelector(":scope > button.active");
+  if (!btn || !bar.offsetWidth) return;
+  const left = btn.offsetLeft, was = pill.offsetLeft + pill.offsetWidth / 2, now = left + btn.offsetWidth / 2;
+  const lead = "253ms var(--out-cubic)", trail = "322ms var(--out-cubic) 138ms";
+  pill.style.transition = !glide || !pill.offsetWidth ? "none" : now >= was ? `right ${lead}, left ${trail}` : `left ${lead}, right ${trail}`;
+  Object.assign(pill.style, { left: `${left}px`, right: `${bar.clientWidth - left - btn.offsetWidth}px`,
+    top: `${btn.offsetTop}px`, height: `${btn.offsetHeight}px` });
 }
 
 function renderWarnings(box, items, error) {
@@ -321,15 +599,15 @@ const TRANSITIONS = ["Free (Michel criterion)", "Forced (trip strips)", "Fully t
 function buildControls(container, spec, onChange) {
   const inputs = {};
   const infos = {};
+  let box = container;
   for (const item of spec) {
-    if (item.type === "group") { container.append(h("h3", {}, item.label)); continue; }
-    if (item.type === "info") { infos[item.key] = h("div", { class: "info" }); container.append(infos[item.key]); continue; }
+    if (item.type === "group") { box = foldGroup(container, item.label, item.folded); continue; }
+    if (item.type === "info") { infos[item.key] = h("div", { class: "info" }); box.append(infos[item.key]); continue; }
     const id = `${container.id}-${item.key || item.type}`;
     if (item.type === "check") {
-      const cb = h("input", { type: "checkbox", id, checked: item.value });
-      cb.addEventListener("change", onChange);
-      inputs[item.key] = { get: () => cb.checked, el: cb };
-      container.append(h("label", { class: "check", for: id }, cb, item.label));
+      const sw = toggleSwitch(item.label, item.value, onChange);
+      inputs[item.key] = { get: () => sw.input.checked, el: sw.input };
+      box.append(sw.label);
       continue;
     }
     const field = h("div", { class: "field" }, h("label", { for: id }, item.label));
@@ -370,10 +648,10 @@ function buildControls(container, spec, onChange) {
       field.append(h("div", { class: "row" }, num, unit));
       inputs.speed = { get: () => parseFloat(num.value), el: num };
       inputs.unit = { get: () => unit.value, el: unit };
-      container.append(field);
+      box.append(field);
       continue;
     }
-    container.append(field);
+    box.append(field);
   }
   return {
     values: () => Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v.get()])),
@@ -389,7 +667,7 @@ const flowSpec = (speed, allowZero = false) => [
   { type: "info", key: "freestream" },
 ];
 const modelSpec = (stallLabel, withFlowModel) => [
-  { type: "group", label: "Physics model" },
+  { type: "group", label: "Physics model", folded: true },
   ...(withFlowModel ? [{ type: "select", key: "flow_model", label: "Flow model", options: FLOW_MODELS, value: FLOW_MODELS[0] }] : []),
   { type: "select", key: "correction", label: "Compressibility rule", options: CORRECTIONS, value: CORRECTIONS[0] },
   { type: "check", key: "viscous", label: "Viscous effects (boundary layer, drag)", value: true },
@@ -405,22 +683,34 @@ const ALONG = [["Speed V/V∞", "speed_ratio", 1], ["Speed (m/s)", "speed", 1], 
   ["Temperature (K)", "temperature", 1], ["Density (kg/m³)", "density", 1]];
 
 function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOptions } = {}) {
-  const bg = h("select", {}, [["none", "None"], ["cp", "Pressure coefficient Cp"], ["speed_ratio", "Speed V/V∞"],
-    ["mach", "Local Mach number"]].map(([v, t]) => h("option", { value: v, selected: v === "cp" }, t)));
-  const nLines = h("input", { type: "number", min: 6, max: 80, value: 30 });
-  const colorCb = h("input", { type: "checkbox" });
-  const panBtn = h("button", { title: "Toggle pan mode (or Shift-drag)" }, "Pan");
-  const airBtn = h("button", { title: "Start or stop the moving air. It shows relative speed: V∞ always crosses the picture in the same time." });
   const canvasEl = h("canvas", { class: "flow" });
+  const flowBox = h("div", { class: "flow-box" }, canvasEl, infoButton(info)); // the canvas needs a parent for its air layer
+  let lineKey = null, frame = 0, lastProbe = null, lastLine = null;
+  const fc = new FlowCanvas(canvasEl, {
+    xLabel, yLabel,
+    onProbe: (st, line) => {
+      lastProbe = st; lastLine = line;
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; updateProbe(); });
+    },
+  });
+
+  const bg = h("select", { id: `bg-${++uid}` }, [["none", "None"], ["cp", "Pressure coefficient Cp"], ["speed_ratio", "Speed V/V∞"],
+    ["mach", "Local Mach number"]].map(([v, t]) => h("option", { value: v, selected: v === "cp" }, t)));
+  const nLines = h("input", { type: "number", id: `lines-${++uid}`, min: 6, max: 80, value: 30 });
+  const colorSw = toggleSwitch("Colour by speed", false, () => { fc.colorBySpeed = colorSw.input.checked; fc.draw(); });
+  const airSw = toggleSwitch("Moving air", fc.airPlaying, () => fc.setAirPlaying(airSw.input.checked));
+  airSw.label.title = "Streaks travel along the streamlines at the local speed: V∞ always crosses the picture in the same time.";
+  const panBtn = h("button", { title: "Toggle pan mode (or Shift-drag)" }, "Pan");
+  // the picture's display settings live in a menu at the end of the bar, out of the way until wanted
   const viewbar = h("div", { class: "viewbar" },
-    h("label", {}, "Background ", bg), h("label", {}, "Streamlines ", nLines),
-    h("label", {}, colorCb, " colour by speed"),
     h("button", { onclick: () => fc.zoom(1 / 1.3) }, "+"), h("button", { onclick: () => fc.zoom(1.3) }, "−"),
-    panBtn, h("button", { onclick: () => fc.resetView() }, "Reset view"), airBtn);
+    panBtn, h("button", { onclick: () => fc.resetView() }, "Reset view"),
+    originMenu("Display ▾", "Background colours, streamlines and moving air",
+      h("label", { for: bg.id }, "Background"), bg, h("label", { for: nLines.id }, "Streamlines"), nLines,
+      colorSw.label, airSw.label));
   const tabBar = h("div", { class: "subtabs" });
   const panels = h("div");
-  parent.append(h("div", { class: "card center" }, viewbar,
-    h("div", { class: "flow-box" }, canvasEl, infoButton(info)), tabBar, panels));
+  parent.append(h("div", { class: "card center" }, viewbar, flowBox, tabBar, panels));
 
   const tabs = [];
   function addTab(name) {
@@ -435,12 +725,13 @@ function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOpt
   }
   function select(i) {
     tabs.forEach((t, k) => { t.btn.classList.toggle("active", k === i); t.panel.classList.toggle("active", k === i); });
+    placePill(tabBar);
     tabs[i].panel.querySelectorAll(".js-plotly-plot").forEach((p) => Plotly.Plots.resize(p));
   }
 
   // probe tab
   const probeTab = addTab("Probe");
-  const probeTable = h("table", { class: "results" });
+  const probeTable = resultsTable();
   const qty = h("select", {}, ALONG.map(([t], i) => h("option", { value: i }, t)));
   const alongChart = chart("along_streamline");
   probeTab.append(h("div", { class: "probe-grid" }, probeTable,
@@ -452,15 +743,6 @@ function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOpt
     cpChart = chart(cpInfo);
     cpTab.append(cpChart);
   }
-
-  let lineKey = null, frame = 0, lastProbe = null, lastLine = null;
-  const fc = new FlowCanvas(canvasEl, {
-    xLabel, yLabel,
-    onProbe: (st, line) => {
-      lastProbe = st; lastLine = line;
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; updateProbe(); });
-    },
-  });
 
   function updateProbe(force = false) {
     const st = lastProbe, line = lastLine, f = fc.field;
@@ -510,10 +792,6 @@ function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOpt
   const opts = () => ({ background: bg.value, n_lines: parseInt(nLines.value, 10) || 30 });
   bg.addEventListener("change", () => onOptions && onOptions());
   nLines.addEventListener("change", () => onOptions && onOptions());
-  colorCb.addEventListener("change", () => { fc.colorBySpeed = colorCb.checked; fc.draw(); });
-  const showAirState = () => { airBtn.textContent = fc.airPlaying ? "Pause" : "Play"; };
-  airBtn.addEventListener("click", () => { fc.setAirPlaying(!fc.airPlaying); showAirState(); });
-  showAirState();
   panBtn.addEventListener("click", () => { fc.panMode = !fc.panMode; panBtn.style.borderColor = fc.panMode ? cssVar("--accent") : ""; });
 
   return {
@@ -524,16 +802,20 @@ function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOpt
 }
 
 // ------------------------------------------------------------------ layout helper
-function tabLayout(name) {
+// openSections: see resultsTable
+function tabLayout(name, openSections) {
   const section = h("section", { class: "tab", id: `tab-${name}` });
   const controls = h("aside", { class: "card controls", id: `ctl-${name}` });
   const center = h("div", { class: "center" });
   const warnings = h("div", { class: "warnings" });
-  const table = h("table", { class: "results" });
-  const right = h("aside", { class: "card results-col" }, warnings, table);
+  const table = resultsTable(openSections);
+  const box = h("div", { class: "results-box" }, table);
+  const search = searchExpand("Find a result", (q) => { table.query = q; showRows(table); });
+  const right = h("aside", { class: "card results-col" }, h("div", { class: "results-head" }, h("h2", {}, "Results"), search),
+    warnings, box);
   section.append(controls, center, right);
   document.getElementById("app").append(section);
-  return { section, controls, center, warnings, table };
+  return { section, controls, center, warnings, table, skeleton: skeleton(box) };
 }
 
 function subTabs(parent, names) {
@@ -544,6 +826,7 @@ function subTabs(parent, names) {
   parent.append(h("div", { class: "card" }, bar, ...panels));
   function show(i) {
     btns.forEach((b, k) => b.classList.toggle("active", k === i));
+    placePill(bar);
     panels.forEach((p, k) => p.classList.toggle("active", k === i));
     panels[i].querySelectorAll(".js-plotly-plot").forEach((p) => Plotly.Plots.resize(p));
   }
@@ -553,7 +836,7 @@ function subTabs(parent, names) {
 
 // ------------------------------------------------------------------ 2-D airfoil tab
 function airfoilTab() {
-  const L = tabLayout("airfoil");
+  const L = tabLayout("airfoil", ["Coefficients", "Forces"]);
   const spec = [
     { type: "group", label: "Airfoil" },
     { type: "airfoil", key: "name", label: "Airfoil", value: "NACA 2412" },
@@ -561,22 +844,23 @@ function airfoilTab() {
     { type: "group", label: "Angle of attack" },
     { type: "range", key: "alpha", label: "α", min: -20, max: 25, step: 0.5, value: 4, unit: "°" },
     ...flowSpec(50),
-    { type: "group", label: "Model size" },
+    { type: "group", label: "Model size", folded: true },
     { type: "number", key: "chord", label: "Chord c", min: 0.01, max: 50, step: 0.1, value: 1, unit: "m" },
     { type: "number", key: "span", label: "Span (for total forces)", min: 0.01, max: 100, step: 0.5, value: 1, unit: "m" },
     ...modelSpec("Stall model (trailing-edge separation)", true),
-    { type: "group", label: "Surface point" },
+    { type: "group", label: "Surface point", folded: true },
     { type: "range", key: "surf_x", label: "x/c", min: 0, max: 1, step: 0.01, value: 0.25 },
     { type: "select", key: "side", label: "Side", options: ["Upper surface", "Lower surface"], value: "Upper surface" },
   ];
   let geometryChanged = true;
   const ctl = buildControls(L.controls, spec, (e) => {
     if (e && e.target && (e.target.id.endsWith("-name") || e.target.id.endsWith("-n_panels"))) geometryChanged = true;
+    if (e && e.target && e.target.id.endsWith("-name")) L.skeleton.hold(); // a new airfoil takes a moment to solve
     runner.schedule();
   });
   const fp = flowPanel(L.center, { info: "flow_airfoil", cpInfo: "cp_airfoil", onOptions: () => runner.schedule() });
   const polarTab = fp.addTab("Polar");
-  const polarBtn = h("button", { class: "btn primary" }, "Compute polar (sweep angle of attack)");
+  const polarBtn = sweepButton("Compute polar (sweep angle of attack)", computePolar);
   const polarCharts = ["polar_cl", "polar_cd", "polar_cm", "polar_ld"].map((key) => chart(key, "small"));
   polarTab.append(polarBtn, h("div", { class: "grid2" }, polarCharts));
 
@@ -589,16 +873,16 @@ function airfoilTab() {
     geometryChanged = false;
     fp.setCp(r.cp, r.surface_point);
     renderRows(L.table, r.rows);
+    L.skeleton.reveal();
     renderWarnings(L.warnings, r.warnings);
     ctl.info("freestream", r.freestream);
   }, (err) => renderWarnings(L.warnings, [], err.message.split("\n").slice(-2).join(" ")));
 
-  polarBtn.addEventListener("click", async () => {
-    polarBtn.disabled = true;
-    polarBtn.textContent = "Computing…";
+  async function computePolar() {
     setBusy(1);
     try {
-      const p = await call("airfoil_polar", params());
+      const args = params(), alphas = Array.from({ length: 33 }, (_, i) => i - 10); // −10° … 22°
+      const p = joinSweep(await polarBtn.run(alphas, (a) => call("airfoil_polar", { ...args, alphas: [a] })));
       const ld = Array.from(p.cl, (c, i) => (p.cd[i] > 0 ? c / p.cd[i] : NaN));
       const imax = p.cl.indexOf(Math.max(...p.cl));
       plot(polarCharts[0], [{ x: p.alpha, y: p.cl, mode: "lines+markers", name: "viscous", marker: { size: 4 } },
@@ -611,16 +895,14 @@ function airfoilTab() {
       renderWarnings(L.warnings, [], err.message);
     } finally {
       setBusy(-1);
-      polarBtn.disabled = false;
-      polarBtn.textContent = "Compute polar (sweep angle of attack)";
     }
-  });
+  }
   return { section: L.section, start: () => runner.run() };
 }
 
 // ------------------------------------------------------------------ 3-D wing tab
 function wingTab() {
-  const L = tabLayout("wing");
+  const L = tabLayout("wing", ["Coefficients", "Forces"]);
   const spec = [
     { type: "group", label: "Wing section" },
     { type: "airfoil", key: "name", label: "Airfoil", value: "NACA 2412" },
@@ -637,11 +919,14 @@ function wingTab() {
     { type: "range", key: "alpha", label: "α", min: -10, max: 25, step: 0.5, value: 5, unit: "°" },
     ...flowSpec(60),
     ...modelSpec("Viscous strip correction (wing stall)", false),
-    { type: "group", label: "Display" },
+    { type: "group", label: "Display", folded: true },
     { type: "range", key: "station", label: "Section station 2y/b", min: 0, max: 0.98, step: 0.02, value: 0.5 },
     { type: "check", key: "vortices", label: "Show tip-vortex streamlines", value: true },
   ];
-  const ctl = buildControls(L.controls, spec, () => runner.schedule(250));
+  const ctl = buildControls(L.controls, spec, (e) => {
+    if (e && e.target && e.target.id.endsWith("-name")) L.skeleton.hold();
+    runner.schedule(250);
+  });
   const st = subTabs(L.center, ["3D view", "Span loading", "Section at station"]);
   const view3d = chart("wing_3d", "tall");
   st.panels[0].append(view3d);
@@ -658,6 +943,7 @@ function wingTab() {
     fp.setField(r.section.field, true);
     fp.setCp(r.section.cp);
     renderRows(L.table, r.rows);
+    L.skeleton.reveal();
     renderWarnings(L.warnings, r.warnings);
     ctl.info("freestream", r.freestream);
   }, (err) => renderWarnings(L.warnings, [], err.message.split("\n").slice(-2).join(" ")));
@@ -714,7 +1000,7 @@ function wingTab() {
 
 // ------------------------------------------------------------------ propeller tab
 function propTab() {
-  const L = tabLayout("prop");
+  const L = tabLayout("prop", ["Performance"]);
   const spec = [
     { type: "group", label: "Blade section" },
     { type: "airfoil", key: "name", label: "Airfoil", value: "NACA 4412" },
@@ -730,16 +1016,19 @@ function propTab() {
     { type: "range", key: "rpm", label: "Rotational speed", min: 100, max: 30000, step: 50, value: 2400, unit: "rpm" },
     ...flowSpec(40, true),
     ...modelSpec("Stall model in section polar", false),
-    { type: "group", label: "Display" },
+    { type: "group", label: "Display", folded: true },
     { type: "range", key: "station", label: "Blade section r/R", min: 0.2, max: 0.98, step: 0.01, value: 0.75 },
   ];
-  const ctl = buildControls(L.controls, spec, () => runner.schedule(250));
+  const ctl = buildControls(L.controls, spec, (e) => {
+    if (e && e.target && e.target.id.endsWith("-name")) L.skeleton.hold();
+    runner.schedule(250);
+  });
   const st = subTabs(L.center, ["Slipstream", "Blade loading", "Blade section", "Performance map"]);
   const slip = flowPanel(st.panels[0], { info: "flow_slipstream", xLabel: "x / R", yLabel: "r / R", onOptions: () => runner.schedule() });
   const loadCharts = ["prop_thrust", "prop_torque", "prop_angles", "prop_mach"].map((key) => chart(key, "small"));
   st.panels[1].append(h("div", { class: "grid2" }, loadCharts));
   const blade = flowPanel(st.panels[2], { info: "flow_blade_section", cpInfo: "cp_blade_section", onOptions: () => runner.schedule() });
-  const mapBtn = h("button", { class: "btn primary" }, "Compute performance map (sweep advance ratio J)");
+  const mapBtn = sweepButton("Compute performance map (sweep advance ratio J)", computeMap);
   const mapCharts = ["map_ct", "map_cp", "map_eta"].map((key) => chart(key, "small"));
   st.panels[3].append(mapBtn, h("div", { class: "grid2" }, mapCharts));
 
@@ -753,6 +1042,7 @@ function propTab() {
     blade.setCp(r.section.cp);
     drawLoading(r);
     renderRows(L.table, r.rows);
+    L.skeleton.reveal();
     renderWarnings(L.warnings, r.warnings);
     ctl.info("freestream", r.freestream);
   }, (err) => renderWarnings(L.warnings, [], err.message.split("\n").slice(-2).join(" ")));
@@ -770,12 +1060,12 @@ function propTab() {
     { ...common, title: { text: "Relative Mach number W/a", font: { size: 12 } } });
   }
 
-  mapBtn.addEventListener("click", async () => {
-    mapBtn.disabled = true;
-    mapBtn.textContent = "Computing…";
+  async function computeMap() {
     setBusy(1);
     try {
-      const m = await call("prop_map", params());
+      const args = params(), pd = args.pitch / args.diameter;
+      const js = Array.from({ length: 11 }, (_, i) => (i / 10) * pd * 1.25);
+      const m = joinSweep(await mapBtn.run(js, (j) => call("prop_map", { ...args, J: [j] })));
       const common = { xaxis: { title: { text: "advance ratio J" } }, showlegend: false, margin: { l: 52, r: 10, t: 26, b: 44 } };
       plot(mapCharts[0], [{ x: m.J, y: m.CT, mode: "lines+markers", marker: { size: 4 } }], { ...common, title: { text: "Thrust coefficient CT", font: { size: 12 } } });
       plot(mapCharts[1], [{ x: m.J, y: m.CP, mode: "lines+markers", marker: { size: 4 } }], { ...common, title: { text: "Power coefficient CP", font: { size: 12 } } });
@@ -784,16 +1074,14 @@ function propTab() {
       renderWarnings(L.warnings, [], err.message);
     } finally {
       setBusy(-1);
-      mapBtn.disabled = false;
-      mapBtn.textContent = "Compute performance map (sweep advance ratio J)";
     }
-  });
+  }
   return { section: L.section, start: () => runner.run() };
 }
 
 // ------------------------------------------------------------------ blunt-body tab
 function bluntTab(shapes) {
-  const L = tabLayout("blunt");
+  const L = tabLayout("blunt", ["Forces"]);
   const spec = [
     { type: "group", label: "Body" },
     { type: "select", key: "shape", label: "Shape", options: shapes, value: shapes[0] },
@@ -802,14 +1090,14 @@ function bluntTab(shapes) {
     { type: "range", key: "spin_ratio", label: "Spin ratio ωa/V (cylinder)", min: -4, max: 4, step: 0.1, value: 0 },
     { type: "info", key: "spin_note" },
     ...flowSpec(20),
-    { type: "group", label: "Model" },
+    { type: "group", label: "Model", folded: true },
     { type: "check", key: "compressible", label: "Compressibility correction (M > 0.3)", value: true },
     { type: "select", key: "correction", label: "Rule", options: CORRECTIONS, value: CORRECTIONS[0] },
     { type: "check", key: "wake", label: "Sketch separated wake", value: true },
   ];
   let shapeChanged = true;
   const ctl = buildControls(L.controls, spec, (e) => {
-    if (e && e.target && e.target.id.endsWith("-shape")) shapeChanged = true;
+    if (e && e.target && e.target.id.endsWith("-shape")) { shapeChanged = true; L.skeleton.hold(); }
     runner.schedule();
   });
   const fp = flowPanel(L.center, { info: "flow_blunt", xLabel: "x / d", yLabel: "y / d", onOptions: () => runner.schedule() });
@@ -825,6 +1113,7 @@ function bluntTab(shapes) {
     drawCp(r.cp);
     drawRe(r.drag_re, r.name);
     renderRows(L.table, r.rows);
+    L.skeleton.reveal();
     renderWarnings(L.warnings, r.warnings);
     ctl.info("freestream", r.freestream);
     ctl.info("spin_note", r.can_spin ? "" : "Spin only applies to the circular cylinder.");
@@ -866,6 +1155,7 @@ async function main() {
   function showTab(name) {
     if (!tabs[name]) name = "airfoil";
     document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+    placePill(document.querySelector(".tabs"));
     Object.entries(tabs).forEach(([k, t]) => t.section.classList.toggle("active", k === name));
     if (!started.has(name)) { started.add(name); tabs[name].start(); }
     tabs[name].section.querySelectorAll(".js-plotly-plot").forEach((p) => Plotly.Plots.resize(p));

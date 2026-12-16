@@ -5,12 +5,12 @@ import html
 import math
 
 from cycler import cycler
-from PySide6.QtCore import QEvent, Qt, Signal, QTimer
-from PySide6.QtGui import QPalette
+from PySide6.QtCore import QEvent, QMargins, QRectF, Qt, Signal, QTimer
+from PySide6.QtGui import QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QSizePolicy, QSlider, QSpinBox, QPushButton, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QToolButton, QToolTip, QVBoxLayout, QWidget, QScrollArea,
-    QAbstractItemView,
+    QSizePolicy, QSlider, QSpinBox, QStyle, QStyleOptionGroupBox, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
+    QToolButton, QToolTip, QVBoxLayout, QWidget, QScrollArea, QAbstractItemView,
 )
 import numpy as np
 from matplotlib import rcParams
@@ -23,6 +23,7 @@ from matplotlib.text import Text
 
 from ..graph_info import GRAPH_INFO
 from ..physics.atmosphere import Freestream, isa
+from .motion import SearchExpand, Skeleton, SweepButton, Toggle, keyboard_focus, tab_widget  # noqa: F401  (re-exports)
 
 
 def blend(t):
@@ -130,7 +131,77 @@ def speed_in(ms, unit):
     return ms / _TO_MS[unit], unit
 
 
-class FlowConditions(QGroupBox):
+class Collapsible(QGroupBox):
+    """Group box that folds away to its title: click the title, or Tab to it and press Space."""
+
+    def __init__(self, title, parent=None, folded=False):
+        super().__init__(parent)
+        self._name, self._folded_away, self._margins = title, [], None
+        self._fold_on_show = folded  # callers fill the box after creating it, so fold it once it is complete
+        self.setTitle("▾ " + title)
+        self.setAccessibleName(title)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setMouseTracking(True)
+
+    def is_folded(self):
+        return self.title().startswith("▸")
+
+    def set_folded(self, folded):
+        if folded == self.is_folded():
+            return
+        self.setTitle(("▸ " if folded else "▾ ") + self._name)
+        if folded:
+            self._folded_away = [w for w in self.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
+                                 if not w.isHidden()]
+        for w in self._folded_away:
+            w.setVisible(not folded)
+        # folded, it is just its title: no frame and no empty padding where the rows were
+        self.setFlat(folded)
+        if self.layout() is not None:
+            if folded:
+                self._margins = self.layout().contentsMargins()
+            self.layout().setContentsMargins(QMargins() if folded else self._margins)
+
+    def showEvent(self, e):
+        if self._fold_on_show:
+            self._fold_on_show = False
+            self.set_folded(True)
+        super().showEvent(e)
+
+    def _title_rect(self):
+        opt = QStyleOptionGroupBox()
+        self.initStyleOption(opt)
+        return self.style().subControlRect(QStyle.CC_GroupBox, opt, QStyle.SC_GroupBoxLabel, self)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and e.position().y() <= self._title_rect().bottom() + 3:
+            self.set_folded(not self.is_folded())
+        else:
+            super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if e.position().y() <= self._title_rect().bottom() + 3:
+            self.setCursor(Qt.PointingHandCursor)
+        else:
+            self.unsetCursor()
+        super().mouseMoveEvent(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            self.set_folded(not self.is_folded())
+        else:
+            super().keyPressEvent(e)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if keyboard_focus(self):
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(self.palette().highlight().color(), 1.5))
+            p.drawRoundedRect(QRectF(self._title_rect()).adjusted(-3, -1, 3, 1), 3, 3)
+
+
+class FlowConditions(Collapsible):
     """Free-stream inputs: altitude, temperature offset, speed (any unit or Mach)."""
     changed = Signal()
 
@@ -216,10 +287,14 @@ class _WrapDelegate(QStyledItemDelegate):
 
 
 class ResultsTable(QTableWidget):
-    """Two-column table of named results; rows can be grouped with header rows."""
+    """Two-column table of named results; header rows split it into sections that fold away on a click.
+    ``open_sections``: names (or starts of names) of the sections that are open at first; None opens all."""
 
-    def __init__(self, parent=None):
+    def __init__(self, open_sections=None, parent=None):
         super().__init__(0, 2, parent)
+        self._open_names, self._closed, self._query = open_sections, None, ""
+        self._meta = []  # per row: (section number, "gap" | "head" | "row")
+        self.cellClicked.connect(lambda row, _col: self._toggle(row))
         self.setHorizontalHeaderLabels(["Quantity", "Value"])
         self.verticalHeader().setVisible(False)
         self.verticalHeader().setMinimumSectionSize(1)  # lets the section gap rows be short
@@ -236,8 +311,12 @@ class ResultsTable(QTableWidget):
         """rows: list of (name, value_str) or (header_str,) tuples."""
         # a blank row before every header after the first separates the sections
         rows = [r for k, row in enumerate(rows) for r in ([()] if len(row) == 1 and k else []) + [row]]
+        if self._closed is None:  # sections are remembered by number, as some titles carry live values
+            heads = [row[0] for row in rows if len(row) == 1]
+            self._closed = set() if self._open_names is None else {
+                k for k, h in enumerate(heads) if not any(h.startswith(name) for name in self._open_names)}
         self.setRowCount(len(rows))
-        gaps = []
+        gaps, self._meta, sec = [], [], -1
         for i, row in enumerate(rows):
             if not row:
                 for col in (0, 1):
@@ -245,25 +324,90 @@ class ResultsTable(QTableWidget):
                     item.setBackground(self.palette().base())  # no alternating stripe in the gap
                     self.setItem(i, col, item)
                 gaps.append(i)
+                self._meta.append((sec + 1, "gap"))
             elif len(row) == 1:
-                item = QTableWidgetItem(row[0])
+                sec += 1
+                item = QTableWidgetItem(("▸ " if sec in self._closed else "▾ ") + row[0])
                 f = item.font()
                 f.setBold(True)
                 item.setFont(f)
+                item.setToolTip("Click to show or hide these rows")
                 self.setItem(i, 0, item)
                 self.setItem(i, 1, QTableWidgetItem(""))
+                self._meta.append((sec, "head"))
             else:
                 self.setItem(i, 0, QTableWidgetItem(row[0]))
                 self.setItem(i, 1, QTableWidgetItem(row[1]))
+                self._meta.append((sec, "row"))
         # cap the name column so long section titles wrap onto a second line
         self.setColumnWidth(0, min(self.sizeHintForColumn(0) + 12, self.fontMetrics().averageCharWidth() * 26))
         self._gaps = gaps
         self._fit_rows()
+        self._apply()
+
+    def _toggle(self, row):
+        if row >= len(self._meta) or self._meta[row][1] != "head":
+            return
+        sec = self._meta[row][0]
+        self._closed ^= {sec}
+        item = self.item(row, 0)
+        item.setText(("▸ " if sec in self._closed else "▾ ") + item.text()[2:])
+        self._apply()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter) and self.currentRow() >= 0:
+            self._toggle(self.currentRow())
+        else:
+            super().keyPressEvent(e)
+
+    def filter(self, text):
+        """Show only the rows whose name or value contains text (all of a section whose title does);
+        empty text goes back to the open sections."""
+        self._query = text.strip().lower()
+        self._apply()
+
+    def _apply(self):
+        q = self._query
+
+        def hit(i):
+            return q in f"{self.item(i, 0).text()[2 if self._meta[i][1] == 'head' else 0:]} {self.item(i, 1).text()}".lower()
+
+        heads = {s for i, (s, kind) in enumerate(self._meta) if q and kind == "head" and hit(i)}
+        found = heads | {s for i, (s, kind) in enumerate(self._meta) if q and kind == "row" and hit(i)}
+        for i, (s, kind) in enumerate(self._meta):
+            if q:
+                show = s in found and (kind != "row" or s in heads or hit(i))
+            else:
+                show = kind != "row" or s not in self._closed
+            self.setRowHidden(i, not show)
+
 
     def _fit_rows(self):
         self.resizeRowsToContents()
         for i in getattr(self, "_gaps", []):
             self.setRowHeight(i, self.fontMetrics().height() // 2)
+
+
+class ResultsPanel(QWidget):
+    """Results table under a title and a search field, with warnings above it and a skeleton over it until the
+    first results arrive. ``open_sections``: see ResultsTable."""
+
+    def __init__(self, open_sections=None, parent=None):
+        super().__init__(parent)
+        self.table = ResultsTable(open_sections)
+        self.warn = WarningsLabel()
+        self.search = SearchExpand("Find a result")
+        self.search.textChanged.connect(self.table.filter)
+        head = QHBoxLayout()
+        head.addWidget(QLabel("<b>Results</b>"))
+        head.addStretch(1)
+        head.addWidget(self.search)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(head)
+        lay.addWidget(self.warn)
+        lay.addWidget(self.table, 1)
+        self.skeleton = Skeleton(self.table)
 
 
 class WarningsLabel(QLabel):
@@ -545,13 +689,8 @@ class PlotCanvas(QWidget):
         self.canvas.draw_idle()
 
 
-def scroll_panel(widget: QWidget, width=330, spread=True) -> QScrollArea:
-    lay = widget.layout()
-    if spread:
-        for i in range(lay.count() - 1, 0, -1):  # equal stretch between boxes spaces them evenly
-            lay.insertStretch(i, 1)
-    else:
-        lay.addStretch(1)  # keep the boxes together at the top
+def scroll_panel(widget: QWidget, width=330) -> QScrollArea:
+    widget.layout().addStretch(1)  # keep the boxes together at the top, as folding them changes their height
     area = QScrollArea()
     area.setWidget(widget)
     area.setWidgetResizable(True)
@@ -599,32 +738,9 @@ def fmt(value, unit="", digits=4):
 
 
 def check(text, checked=True) -> QCheckBox:
-    c = QCheckBox(text)
+    c = Toggle(text)
     c.setChecked(checked)
     return c
-
-
-class SweepButton(QPushButton):
-    """Prominent button, in the system accent colour, for the 'Compute ...' sweeps. Once a sweep has run, a settings
-    change relabels it 'Update graphs' until it is run again."""
-
-    def __init__(self, text):
-        super().__init__(text)
-        self._text, self._ran = text, False
-        self.setStyleSheet(
-            "QPushButton { background: palette(highlight); color: palette(highlighted-text); font-weight: 600;"
-            " border: 1px solid palette(highlight); border-radius: 6px; padding: 8px 16px; }"
-            " QPushButton:hover { border-color: palette(text); }"
-            " QPushButton:pressed { background: palette(dark); color: palette(text); }"
-            " QPushButton:disabled { background: palette(mid); border-color: palette(mid); }")
-
-    def ran(self):
-        self._ran = True
-        self.setText(self._text)
-
-    def settings_changed(self):
-        if self._ran:
-            self.setText("Update graphs")
 
 
 def scroll_zoom(canvas, step=1.25):

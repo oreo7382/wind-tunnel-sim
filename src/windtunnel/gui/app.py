@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtGui import QAction, QIcon, QKeySequence
-from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QTabWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
 
 from .. import __version__
 
@@ -21,13 +21,15 @@ See <i>docs/THEORY.md</i> for the equations and their limits.</p>"""
 HELP = """<h3>Quick start</h3>
 <ul>
 <li>Choose a tab: <b>2D Airfoil</b>, <b>3D Wing</b>, <b>Propeller</b> or <b>Blunt Bodies</b>.</li>
-<li>Change any setting on the left; results update automatically.</li>
+<li>Change any setting on the left; results update automatically. Click a folded group's title
+(▸) to open it, and a heading in the results to show its rows.</li>
 <li><b>Drag the red probe</b> in the flow picture. It follows the streamlines, so you can move it from the
 free stream up to the body and watch speed, pressure, Mach number, temperature and density change.
 The <i>Probe</i> tab underneath plots the whole streamline.</li>
 <li><b>Right-click</b> a streamline to lock the probe to it: dragging then stays on that line.
 Right-click again to unlock.</li>
-<li>Untick <i>Probe follows streamlines</i> to place the probe anywhere; a streamline through it is drawn
+<li>In the <b>Display</b> menu above the picture, switch off <i>Probe follows streamlines</i> to place
+the probe anywhere; a streamline through it is drawn
 when you let go.</li>
 <li>Use the magnifier / hand tools above the picture to zoom and pan (click the tool again to go back to
 probe mode).</li>
@@ -45,14 +47,12 @@ class MainWindow(QMainWindow):
         from .tab_blunt import BluntTab
         from .tab_propeller import PropellerTab
         from .tab_wing import WingTab
-        self.tabs = QTabWidget()
+        from .motion import tab_widget
+        self.tabs = tab_widget()
         self.tabs.addTab(AirfoilTab(), "2D Airfoil")
         self.tabs.addTab(WingTab(), "3D Wing")
         self.tabs.addTab(PropellerTab(), "Propeller")
         self.tabs.addTab(BluntTab(), "Blunt Bodies")
-        for t in [self.tabs, *self.tabs.findChildren(QTabWidget)]:
-            t.setDocumentMode(True)  # tab bar spans the full width
-            t.tabBar().setExpanding(True)  # so its tabs share it equally
         self.setCentralWidget(self.tabs)
         self._menus()
         self.statusBar().showMessage("Drag the red probe along a streamline to explore the flow.")

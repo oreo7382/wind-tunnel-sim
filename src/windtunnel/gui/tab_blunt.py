@@ -5,16 +5,14 @@ import numpy as np
 from matplotlib import rcParams
 from matplotlib.patches import Polygon
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (
-    QApplication, QFormLayout, QGroupBox, QHBoxLayout, QSplitter, QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QSplitter, QVBoxLayout, QWidget
 
 from ..physics import bluntbody as bb
 from ..physics import compressibility as comp
 from ..physics import shapes
 from .flow_view import SectionPanel
 from .widgets import (
-    Debouncer, FlowConditions, ResultsTable, ValueSlider, WarningsLabel, check, combo, fmt, scroll_panel, spin,
+    Collapsible, Debouncer, FlowConditions, ResultsPanel, ValueSlider, check, combo, fmt, scroll_panel, spin,
 )
 
 
@@ -26,7 +24,7 @@ class BluntTab(QWidget):
         cl = QVBoxLayout(controls)
         cl.setSpacing(16)
 
-        g = QGroupBox("Body")
+        g = Collapsible("Body")
         f = QFormLayout(g)
         self.shape = combo([b.name for b in self.bodies])
         self.diameter = spin(0.001, 50, 0.1, 0.01, 3, " m")
@@ -40,7 +38,7 @@ class BluntTab(QWidget):
 
         self.flow = FlowConditions(speed=20.0)
         cl.addWidget(self.flow)
-        g = QGroupBox("Model")
+        g = Collapsible("Model", folded=True)
         f = QFormLayout(g)
         self.compressible = check("Compressibility correction (M > 0.3)")
         self.correction = combo(comp.CORRECTIONS)
@@ -54,16 +52,11 @@ class BluntTab(QWidget):
         self.cp_plot = self.panel.add_plot_tab("Surface pressure", info=["cp_blunt"])
         self.re_plot = self.panel.add_plot_tab("Drag vs Reynolds number", info=["drag_reynolds"])
 
-        self.results = ResultsTable()
-        self.warn = WarningsLabel()
-        right = QWidget()
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(self.warn)
-        rl.addWidget(self.results, 1)
+        right = ResultsPanel({'Forces'})
+        self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
         # controls, flow view and results on top; the plot tabs run the full width underneath
         split = QSplitter(Qt.Horizontal)
-        split.addWidget(scroll_panel(controls, spread=False))
+        split.addWidget(scroll_panel(controls))
         split.addWidget(self.panel.view)
         split.addWidget(right)
         split.setStretchFactor(1, 1)
@@ -98,6 +91,7 @@ class BluntTab(QWidget):
 
     def _shape_changed(self, *_):
         self._new_shape = True
+        self.skeleton.hold()
         self._update()
 
     def model(self):
@@ -123,6 +117,7 @@ class BluntTab(QWidget):
         self._fill()
         self._plot_cp()
         self._plot_re()
+        self.skeleton.reveal()
 
     def _draw_wake(self, ax):
         r = self.result
