@@ -6,17 +6,17 @@ from matplotlib import cm
 from matplotlib.colors import Normalize
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QLabel, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFormLayout, QLabel, QVBoxLayout, QWidget
 
 from ..physics import airfoil2d as a2
 from ..physics import wing3d as w3
 from ..physics.atmosphere import Freestream
-from .flow_view import SectionPanel
+from .flow_view import SectionPanel, plots_below
 from .library_dialog import AirfoilChooser
 from .tab_airfoil import SECTIONS, ModelOptions, bl_markers
 from .widgets import (
     Collapsible, Debouncer, FlowConditions, PlotCanvas, ResultsPanel, ValueSlider, check, fmt, int_spin,
-    SweepButton, scroll_panel, spin, tab_widget,
+    SweepButton, spin, tab_layout, tab_widget,
 )
 
 
@@ -85,19 +85,13 @@ class WingTab(QWidget):
         self.lift_curve.add_toolbar_widget(btn)
         self.tabs.addTab(self.view3d, "3D view")
         self.tabs.addTab(self.loading, "Span loading")
-        self.tabs.addTab(self.section_panel, "Section at station")
+        self.tabs.addTab(self.section_panel.view, "Section at station")
         self.tabs.addTab(self.lift_curve, "Lift curve")
 
         right = ResultsPanel({'Forces', 'Coefficients'})
         self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
 
-        split = QSplitter(Qt.Horizontal)
-        split.addWidget(scroll_panel(controls))
-        split.addWidget(self.tabs)
-        split.addWidget(right)
-        split.setStretchFactor(1, 1)
-        split.setSizes([340, 900, 330])
-        QHBoxLayout(self).addWidget(split)
+        tab_layout(self, controls, self.tabs, right, plots_below(self.tabs, [self.section_panel]))
 
         self.model_cache = None
         self.result = None
@@ -120,10 +114,7 @@ class WingTab(QWidget):
             QTimer.singleShot(0, self.recompute)
 
     def current_figure(self):
-        w = self.tabs.currentWidget()
-        if w is self.section_panel:
-            return self.section_panel.view.figure
-        return w.figure
+        return self.tabs.currentWidget().figure
 
     def planform(self):
         return w3.Planform(self.span.value(), self.root.value(), self.taper.value(), self.sweep.value(),

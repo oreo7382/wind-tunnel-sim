@@ -682,7 +682,8 @@ const ALONG = [["Speed V/V∞", "speed_ratio", 1], ["Speed (m/s)", "speed", 1], 
   ["Pressure coefficient Cp", "cp", 1], ["Static pressure (kPa)", "pressure", 1e-3],
   ["Temperature (K)", "temperature", 1], ["Density (kg/m³)", "density", 1]];
 
-function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOptions } = {}) {
+// The picture goes in parent (the middle column); its plot tabs go in below, the full-width strip underneath.
+function flowPanel(parent, below, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOptions } = {}) {
   const canvasEl = h("canvas", { class: "flow" });
   const flowBox = h("div", { class: "flow-box" }, canvasEl, infoButton(info)); // the canvas needs a parent for its air layer
   let lineKey = null, frame = 0, lastProbe = null, lastLine = null;
@@ -710,7 +711,8 @@ function flowPanel(parent, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOpt
       colorSw.label, airSw.label));
   const tabBar = h("div", { class: "subtabs" });
   const panels = h("div");
-  parent.append(h("div", { class: "card center" }, viewbar, flowBox, tabBar, panels));
+  parent.append(h("div", { class: "card center" }, viewbar, flowBox));
+  below.append(h("div", { class: "card center" }, tabBar, panels));
 
   const tabs = [];
   function addTab(name) {
@@ -807,31 +809,37 @@ function tabLayout(name, openSections) {
   const section = h("section", { class: "tab", id: `tab-${name}` });
   const controls = h("aside", { class: "card controls", id: `ctl-${name}` });
   const center = h("div", { class: "center" });
+  const below = h("div", { class: "below" });
   const warnings = h("div", { class: "warnings" });
   const table = resultsTable(openSections);
   const box = h("div", { class: "results-box" }, table);
   const search = searchExpand("Find a result", (q) => { table.query = q; showRows(table); });
   const right = h("aside", { class: "card results-col" }, h("div", { class: "results-head" }, h("h2", {}, "Results"), search),
     warnings, box);
-  section.append(controls, center, right);
+  section.append(controls, center, right, below);
   document.getElementById("app").append(section);
-  return { section, controls, center, warnings, table, skeleton: skeleton(box) };
+  return { section, controls, center, below, warnings, table, skeleton: skeleton(box) };
 }
 
-function subTabs(parent, names) {
+// belows: a slot per sub-tab in the full-width strip, shown with it, for a flow picture's plot tabs
+function subTabs(parent, below, names) {
   const bar = h("div", { class: "subtabs" });
   const panels = names.map(() => h("div", { class: "subpanel" }));
+  const belows = names.map(() => h("div", { class: "subpanel" }));
+  below.append(...belows);
   const btns = names.map((n, i) => h("button", { onclick: () => show(i) }, n));
   bar.append(...btns);
   parent.append(h("div", { class: "card" }, bar, ...panels));
   function show(i) {
     btns.forEach((b, k) => b.classList.toggle("active", k === i));
     placePill(bar);
-    panels.forEach((p, k) => p.classList.toggle("active", k === i));
-    panels[i].querySelectorAll(".js-plotly-plot").forEach((p) => Plotly.Plots.resize(p));
+    for (const list of [panels, belows]) {
+      list.forEach((p, k) => p.classList.toggle("active", k === i));
+      list[i].querySelectorAll(".js-plotly-plot").forEach((p) => Plotly.Plots.resize(p));
+    }
   }
   show(0);
-  return { panels, show };
+  return { panels, belows, show };
 }
 
 // ------------------------------------------------------------------ 2-D airfoil tab
@@ -858,7 +866,7 @@ function airfoilTab() {
     if (e && e.target && e.target.id.endsWith("-name")) L.skeleton.hold(); // a new airfoil takes a moment to solve
     runner.schedule();
   });
-  const fp = flowPanel(L.center, { info: "flow_airfoil", cpInfo: "cp_airfoil", onOptions: () => runner.schedule() });
+  const fp = flowPanel(L.center, L.below, { info: "flow_airfoil", cpInfo: "cp_airfoil", onOptions: () => runner.schedule() });
   const polarTab = fp.addTab("Polar");
   const polarBtn = sweepButton("Compute polar (sweep angle of attack)", computePolar);
   const polarCharts = ["polar_cl", "polar_cd", "polar_cm", "polar_ld"].map((key) => chart(key, "small"));
@@ -927,14 +935,14 @@ function wingTab() {
     if (e && e.target && e.target.id.endsWith("-name")) L.skeleton.hold();
     runner.schedule(250);
   });
-  const st = subTabs(L.center, ["3D view", "Span loading", "Section at station"]);
+  const st = subTabs(L.center, L.below, ["3D view", "Span loading", "Section at station"]);
   const view3d = chart("wing_3d", "tall");
   st.panels[0].append(view3d);
   const WING_CAMERA = { eye: { x: -1.3, y: -1.5, z: 0.9 }, up: { x: 0, y: 0, z: 1 }, center: { x: 0, y: 0, z: 0 } };
   let syncGizmo = null;
   const spanCharts = ["span_cl", "span_loading", "span_angles", "span_chord"].map((key) => chart(key, "small"));
   st.panels[1].append(h("div", { class: "grid2" }, spanCharts));
-  const fp = flowPanel(st.panels[2], { info: "flow_wing_section", cpInfo: "cp_wing_section", onOptions: () => runner.schedule() });
+  const fp = flowPanel(st.panels[2], st.belows[2], { info: "flow_wing_section", cpInfo: "cp_wing_section", onOptions: () => runner.schedule() });
 
   const params = () => ({ ...ctl.values(), ...fp.options() });
   const runner = new Runner("wing_run", params, (r) => {
@@ -1023,11 +1031,11 @@ function propTab() {
     if (e && e.target && e.target.id.endsWith("-name")) L.skeleton.hold();
     runner.schedule(250);
   });
-  const st = subTabs(L.center, ["Slipstream", "Blade loading", "Blade section", "Performance map"]);
-  const slip = flowPanel(st.panels[0], { info: "flow_slipstream", xLabel: "x / R", yLabel: "r / R", onOptions: () => runner.schedule() });
+  const st = subTabs(L.center, L.below, ["Slipstream", "Blade loading", "Blade section", "Performance map"]);
+  const slip = flowPanel(st.panels[0], st.belows[0], { info: "flow_slipstream", xLabel: "x / R", yLabel: "r / R", onOptions: () => runner.schedule() });
   const loadCharts = ["prop_thrust", "prop_torque", "prop_angles", "prop_mach"].map((key) => chart(key, "small"));
   st.panels[1].append(h("div", { class: "grid2" }, loadCharts));
-  const blade = flowPanel(st.panels[2], { info: "flow_blade_section", cpInfo: "cp_blade_section", onOptions: () => runner.schedule() });
+  const blade = flowPanel(st.panels[2], st.belows[2], { info: "flow_blade_section", cpInfo: "cp_blade_section", onOptions: () => runner.schedule() });
   const mapBtn = sweepButton("Compute performance map (sweep advance ratio J)", computeMap);
   const mapCharts = ["map_ct", "map_cp", "map_eta"].map((key) => chart(key, "small"));
   st.panels[3].append(mapBtn, h("div", { class: "grid2" }, mapCharts));
@@ -1100,7 +1108,7 @@ function bluntTab(shapes) {
     if (e && e.target && e.target.id.endsWith("-shape")) { shapeChanged = true; L.skeleton.hold(); }
     runner.schedule();
   });
-  const fp = flowPanel(L.center, { info: "flow_blunt", xLabel: "x / d", yLabel: "y / d", onOptions: () => runner.schedule() });
+  const fp = flowPanel(L.center, L.below, { info: "flow_blunt", xLabel: "x / d", yLabel: "y / d", onOptions: () => runner.schedule() });
   const cpChart = chart("cp_blunt");
   fp.addTab("Surface pressure").append(cpChart);
   const reChart = chart("drag_reynolds");

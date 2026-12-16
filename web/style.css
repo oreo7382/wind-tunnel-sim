@@ -88,6 +88,9 @@ a { color: var(--accent); }
 main { flex: 1; padding: 16px; }
 .tab { display: none; grid-template-columns: 290px minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
 .tab.active { display: grid; }
+/* the plot tabs run the full width under the picture; the side columns stop at its height and scroll */
+.tab > .below { grid-column: 1 / -1; min-width: 0; }
+.tab > .controls, .tab > .results-col { align-self: stretch; contain: size; overflow-y: auto; }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
 
 .controls { display: flex; flex-direction: column; gap: 16px; }
@@ -246,11 +249,12 @@ table.results tr.head button.fold { font-weight: 600; width: 100%; }
 
 @media (max-width: 1180px) {
   .tab { grid-template-columns: 270px minmax(0, 1fr); }
-  .tab > .results-col { grid-column: 1 / -1; }
+  .tab > .results-col { grid-column: 1 / -1; order: 1; contain: none; } /* a row of its own, after the plots */
 }
 @media (max-width: 760px) {
   main { padding: 12px 16px; }
   .tab { grid-template-columns: minmax(0, 1fr); }
+  .tab > .controls { contain: none; }
   .probe-grid, .grid2 { grid-template-columns: minmax(0, 1fr); }
   .flow { height: auto; aspect-ratio: 1.5; }
   .links a { display: none; }
