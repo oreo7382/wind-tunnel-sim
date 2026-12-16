@@ -212,17 +212,20 @@ the optional UIUC database). Delete that too if you like.
 
 1. **Pick a tab** at the top: *2D Airfoil*, *3D Wing*, *Propeller* or *Blunt Bodies*.
 2. **Change settings** on the left: angle of attack, speed (in m/s, km/h, knots, mph or Mach), altitude,
-   size, physics model and so on. Results update automatically.
+   size, physics model and so on. Results update automatically. Less-used groups start folded: click a
+   group's title to open it. In the results on the right, click a heading to show its rows, or use the
+   magnifier to find a quantity by name.
 3. **Drag the red probe** in the flow picture. It slides along the streamlines, so you can follow a
    particle of air from far upstream to the airfoil surface. The probe readout and the
    **"Along the selected streamline"** plot show the local speed, V/V∞, Mach number, Cp, static and total
    pressure, temperature and density. Click anywhere to jump the probe to the nearest streamline.
-4. Untick **"Probe follows streamlines"** to place the probe anywhere. When you let go, a new streamline
+4. In the **Display** menu above the picture, switch off **"Probe follows streamlines"** to place the
+   probe anywhere. When you let go, a new streamline
    is traced through that point.
 5. Use the **magnifier / hand** tools above the picture to zoom and pan. Click the tool again to return to
    probe mode. The house icon resets the view.
-6. Change the **background** to show pressure coefficient, speed or local Mach number contours, and tick
-   **"Colour by speed"** to colour the streamlines themselves.
+6. In the **Display** menu, change the **background** to show pressure coefficient, speed or local Mach
+   number contours, and switch on **"Colour by speed"** to colour the streamlines themselves.
 7. Click the **airfoil name** to open the library: search, preview, type a NACA code, import a `.dat` file,
    or download the UIUC database.
 8. **File → Save flow picture** exports the current plot as PNG, SVG or PDF.

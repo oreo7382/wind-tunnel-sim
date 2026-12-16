@@ -6,10 +6,7 @@ from matplotlib import cm
 from matplotlib.colors import Normalize
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (
-    QApplication, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QSplitter, QTabWidget,
-    QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QLabel, QSplitter, QVBoxLayout, QWidget
 
 from ..physics import airfoil2d as a2
 from ..physics import wing3d as w3
@@ -18,8 +15,8 @@ from .flow_view import SectionPanel
 from .library_dialog import AirfoilChooser
 from .tab_airfoil import SECTIONS, ModelOptions, bl_markers
 from .widgets import (
-    Debouncer, FlowConditions, PlotCanvas, ResultsTable, ValueSlider, WarningsLabel, check, fmt, int_spin,
-    SweepButton, scroll_panel, spin,
+    Collapsible, Debouncer, FlowConditions, PlotCanvas, ResultsPanel, ValueSlider, check, fmt, int_spin,
+    SweepButton, scroll_panel, spin, tab_widget,
 )
 
 
@@ -29,13 +26,13 @@ class WingTab(QWidget):
         controls = QWidget()
         cl = QVBoxLayout(controls)
 
-        g = QGroupBox("Wing section (airfoil)")
+        g = Collapsible("Wing section (airfoil)")
         f = QFormLayout(g)
         self.chooser = AirfoilChooser("NACA 2412")
         f.addRow(self.chooser)
         cl.addWidget(g)
 
-        g = QGroupBox("Planform")
+        g = Collapsible("Planform")
         f = QFormLayout(g)
         self.span = spin(0.2, 80, 10.0, 0.5, 2, " m")
         self.root = spin(0.05, 20, 1.6, 0.1, 2, " m")
@@ -58,7 +55,7 @@ class WingTab(QWidget):
         f.addRow(self.geom_info)
         cl.addWidget(g)
 
-        g = QGroupBox("Angle of attack")
+        g = Collapsible("Angle of attack")
         v = QVBoxLayout(g)
         self.alpha = ValueSlider(-10, 25, 5.0, 0.5, 1, " °")
         v.addWidget(self.alpha)
@@ -70,7 +67,7 @@ class WingTab(QWidget):
         self.model.stall.setText("Viscous strip correction (wing stall)")
         cl.addWidget(self.model)
 
-        g = QGroupBox("Display")
+        g = Collapsible("Display", folded=True)
         f = QFormLayout(g)
         self.station = ValueSlider(0.0, 0.98, 0.5, 0.02, 2)
         self.show_vortices = check("Show tip-vortex streamlines")
@@ -78,7 +75,7 @@ class WingTab(QWidget):
         f.addRow(self.show_vortices)
         cl.addWidget(g)
 
-        self.tabs = QTabWidget()
+        self.tabs = tab_widget()
         self.view3d = PlotCanvas(projection="3d", figsize=(7, 5), info=["wing_3d"])
         self.loading = PlotCanvas(2, 2, info=["span_cl", "span_loading", "span_angles", "span_chord"])
         self.section_panel = SectionPanel(info="flow_wing_section")
@@ -91,13 +88,8 @@ class WingTab(QWidget):
         self.tabs.addTab(self.section_panel, "Section at station")
         self.tabs.addTab(self.lift_curve, "Lift curve")
 
-        self.results = ResultsTable()
-        self.warn = WarningsLabel()
-        right = QWidget()
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(self.warn)
-        rl.addWidget(self.results, 1)
+        right = ResultsPanel({'Forces', 'Coefficients'})
+        self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
 
         split = QSplitter(Qt.Horizontal)
         split.addWidget(scroll_panel(controls))
@@ -117,6 +109,7 @@ class WingTab(QWidget):
         self.flow.unit.currentTextChanged.connect(self.section_panel.view.set_speed_unit)
         self.model.connect(self._update)
         self.chooser.changed.connect(self._update)
+        self.chooser.changed.connect(self.skeleton.hold)
         self.station.valueChanged.connect(Debouncer(self._update_section, 80))
         self.show_vortices.toggled.connect(lambda *_: self._draw_3d())
         btn.clicked.connect(self.compute_lift_curve)
@@ -159,6 +152,7 @@ class WingTab(QWidget):
             self._update_section()
         finally:
             QApplication.restoreOverrideCursor()
+        self.skeleton.reveal()
 
     # ---------------------------------------------------------------- drawing
     def _draw_3d(self):
@@ -320,19 +314,19 @@ class WingTab(QWidget):
             fs = self.flow.freestream()
             settings = self.model.settings()
             alphas = np.arange(-6.0, 24.1, 2.0)
-            data = []
-            for a in alphas:
-                r = m.solve(a, fs, settings, viscous_iteration=self.model.stall.isChecked())
-                data.append((r.CL, r.CD, r.CDi, r.Cm))
-            data = np.array(data)
             sec = SECTIONS.get(self.chooser.airfoil, 140)
             s2 = self.model.settings(reynolds_override=fs.reynolds(m.pf.mac), flow_model="Incompressible")
-            p2 = a2.polar(sec, Freestream(fs.atmosphere, min(fs.speed, 60.0)), s2, alphas)
+            fs2 = Freestream(fs.atmosphere, min(fs.speed, 60.0))
+
+            def point(a):  # 3-D wing and, for comparison, its 2-D airfoil
+                r = m.solve(a, fs, settings, viscous_iteration=self.model.stall.isChecked())
+                return r.CL, r.CD, r.CDi, r.Cm, a2.polar(sec, fs2, s2, [a])["cl"][0]
+            data = np.array(self.sweep_btn.run(alphas, point))
         finally:
             QApplication.restoreOverrideCursor()
         axes = self.lift_curve.reset(1, 3)
         axes[0].plot(alphas, data[:, 0], "o-", ms=3, label="3-D wing CL")
-        axes[0].plot(alphas, p2["cl"], "--", color="0.5", label="2-D airfoil cl")
+        axes[0].plot(alphas, data[:, 4], "--", color="0.5", label="2-D airfoil cl")
         axes[0].set_xlabel("α [°]")
         axes[0].set_ylabel("lift coefficient")
         axes[0].legend(fontsize=8)
