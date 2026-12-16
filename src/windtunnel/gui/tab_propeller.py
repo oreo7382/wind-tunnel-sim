@@ -4,17 +4,17 @@ from __future__ import annotations
 import numpy as np
 from matplotlib import rcParams
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QLabel, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFormLayout, QLabel, QVBoxLayout, QWidget
 
 from ..physics import airfoil2d as a2
 from ..physics import propeller as pr
 from ..physics.atmosphere import Freestream
-from .flow_view import SectionPanel
+from .flow_view import SectionPanel, plots_below
 from .library_dialog import AirfoilChooser
 from .tab_airfoil import SECTIONS, ModelOptions, bl_markers
 from .widgets import (
     Collapsible, Debouncer, FlowConditions, PlotCanvas, ResultsPanel, ValueSlider, fmt, int_spin,
-    SweepButton, scroll_panel, spin, tab_widget,
+    SweepButton, spin, tab_layout, tab_widget,
 )
 
 
@@ -76,22 +76,16 @@ class PropellerTab(QWidget):
         self.blade = SectionPanel(info="flow_blade_section")
         self.blade_cp = self.blade.add_plot_tab("Section pressure distribution", info=["cp_blade_section"])
         self.view3d = PlotCanvas(projection="3d", info=["prop_3d"])
-        self.tabs.addTab(self.slip, "Slipstream")
+        self.tabs.addTab(self.slip.view, "Slipstream")
         self.tabs.addTab(self.loading, "Blade loading")
-        self.tabs.addTab(self.blade, "Blade section")
+        self.tabs.addTab(self.blade.view, "Blade section")
         self.tabs.addTab(self.perf, "Performance map")
         self.tabs.addTab(self.view3d, "3D view")
 
         right = ResultsPanel({'Performance'})
         self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
 
-        split = QSplitter(Qt.Horizontal)
-        split.addWidget(scroll_panel(controls))
-        split.addWidget(self.tabs)
-        split.addWidget(right)
-        split.setStretchFactor(1, 1)
-        split.setSizes([340, 900, 330])
-        QHBoxLayout(self).addWidget(split)
+        tab_layout(self, controls, self.tabs, right, plots_below(self.tabs, [self.slip, self.blade]))
 
         self.result = None
         self._model = None
@@ -113,10 +107,7 @@ class PropellerTab(QWidget):
             QTimer.singleShot(0, self.recompute)
 
     def current_figure(self):
-        w = self.tabs.currentWidget()
-        if isinstance(w, SectionPanel):
-            return w.view.figure
-        return w.figure
+        return self.tabs.currentWidget().figure
 
     def geometry(self):
         return pr.PropellerGeometry(self.diameter.value(), self.hub.value(), self.blades.value(),

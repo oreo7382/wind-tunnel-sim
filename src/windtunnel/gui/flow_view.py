@@ -13,8 +13,8 @@ from matplotlib import colormaps, rcParams
 from matplotlib.collections import LineCollection
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QFormLayout, QHBoxLayout, QLabel, QSplitter, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QTimer, Signal
+from PySide6.QtWidgets import QFormLayout, QHBoxLayout, QLabel, QStackedWidget, QToolButton, QVBoxLayout, QWidget
 
 from ..physics.flowfield import trace_streamlines
 from .motion import OriginMenu, Toggle, tab_widget
@@ -520,25 +520,34 @@ class ProbePanel(QWidget):
         self.plot.draw()
 
 
-class SectionPanel(QWidget):
-    """Flow view on top, tabbed plots (probe first) underneath."""
+class SectionPanel:
+    """A flow view and its tabbed plots (probe first); the tab puts the plots full width under the side panels."""
 
-    def __init__(self, parent=None, length_label="x/c", y_label="y/c", *, info):
-        super().__init__(parent)
+    def __init__(self, length_label="x/c", y_label="y/c", *, info):
         self.view = FlowView(length_label=length_label, y_label=y_label, info=info)
         self.probe = ProbePanel(self.view)
         self.tabs = tab_widget()
         self.tabs.addTab(self.probe, "Probe")
-        split = QSplitter(Qt.Vertical)
-        split.addWidget(self.view)
-        split.addWidget(self.tabs)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(split)
 
     def add_plot_tab(self, title, nrows=1, ncols=1, *, info):
         canvas = PlotCanvas(nrows, ncols, figsize=(5, 2.6), info=info)
         self.tabs.addTab(canvas, title)
         return canvas
+
+
+def plots_below(tabs, panels) -> QStackedWidget:
+    """The plot tabs of whichever section panel's view ``tabs`` is showing, for the full-width strip underneath;
+    the strip hides while ``tabs`` shows anything else."""
+    stack = QStackedWidget()
+    for p in panels:
+        stack.addWidget(p.tabs)
+
+    def follow(*_):
+        below = next((p.tabs for p in panels if p.view is tabs.currentWidget()), None)
+        stack.setVisible(below is not None)
+        if below is not None:
+            stack.setCurrentWidget(below)
+
+    tabs.currentChanged.connect(follow)
+    follow()
+    return stack

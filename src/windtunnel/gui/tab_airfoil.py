@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFormLayout, QVBoxLayout, QWidget
 
 from ..physics import airfoil2d as a2
 from ..physics import compressibility as comp
@@ -11,7 +11,7 @@ from .flow_view import SectionPanel
 from .library_dialog import AirfoilChooser
 from .widgets import (
     Collapsible, Debouncer, FlowConditions, ResultsPanel, ValueSlider, check, combo, fmt, int_spin,
-    SweepButton, scroll_panel, spin,
+    SweepButton, spin, tab_layout,
 )
 
 
@@ -160,14 +160,7 @@ class AirfoilTab(QWidget):
         right = ResultsPanel({'Forces', 'Coefficients'})
         self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
 
-        split = QSplitter(Qt.Horizontal)
-        split.addWidget(scroll_panel(controls))
-        split.addWidget(self.panel)
-        split.addWidget(right)
-        split.setStretchFactor(1, 1)
-        split.setSizes([340, 900, 330])
-        lay = QHBoxLayout(self)
-        lay.addWidget(split)
+        tab_layout(self, controls, self.panel.view, right, self.panel.tabs)
 
         self.result = None
         self._geometry_changed = True

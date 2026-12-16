@@ -9,8 +9,8 @@ from PySide6.QtCore import QEvent, QMargins, QRectF, Qt, Signal, QTimer
 from PySide6.QtGui import QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QSizePolicy, QSlider, QSpinBox, QStyle, QStyleOptionGroupBox, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
-    QToolButton, QToolTip, QVBoxLayout, QWidget, QScrollArea, QAbstractItemView,
+    QSizePolicy, QSlider, QSpinBox, QSplitter, QStyle, QStyleOptionGroupBox, QStyledItemDelegate, QTableWidget,
+    QTableWidgetItem, QToolButton, QToolTip, QVBoxLayout, QWidget, QScrollArea, QAbstractItemView,
 )
 import numpy as np
 from matplotlib import rcParams
@@ -701,6 +701,23 @@ def scroll_panel(widget: QWidget, width=330) -> QScrollArea:
     area.setMaximumWidth(width + 80)
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     return area
+
+
+def tab_layout(owner: QWidget, controls: QWidget, middle: QWidget, results: QWidget, below: QWidget):
+    """Controls, the middle view and the results side by side on top, with ``below`` running the full width
+    underneath. The side panels scroll when it leaves them short: the controls in a scroll area, the table itself."""
+    split = QSplitter(Qt.Horizontal)
+    split.addWidget(scroll_panel(controls))
+    split.addWidget(middle)
+    split.addWidget(results)
+    split.setStretchFactor(1, 1)
+    split.setSizes([340, 900, 330])
+    outer = QSplitter(Qt.Vertical)
+    outer.addWidget(split)
+    outer.addWidget(below)
+    outer.setStretchFactor(0, 3)
+    outer.setStretchFactor(1, 2)
+    QHBoxLayout(owner).addWidget(outer)
 
 
 class Debouncer:

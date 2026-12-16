@@ -5,14 +5,14 @@ import numpy as np
 from matplotlib import rcParams
 from matplotlib.patches import Polygon
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFormLayout, QVBoxLayout, QWidget
 
 from ..physics import bluntbody as bb
 from ..physics import compressibility as comp
 from ..physics import shapes
 from .flow_view import SectionPanel
 from .widgets import (
-    Collapsible, Debouncer, FlowConditions, ResultsPanel, ValueSlider, check, combo, fmt, scroll_panel, spin,
+    Collapsible, Debouncer, FlowConditions, ResultsPanel, ValueSlider, check, combo, fmt, spin, tab_layout,
 )
 
 
@@ -54,19 +54,7 @@ class BluntTab(QWidget):
 
         right = ResultsPanel({'Forces'})
         self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
-        # controls, flow view and results on top; the plot tabs run the full width underneath
-        split = QSplitter(Qt.Horizontal)
-        split.addWidget(scroll_panel(controls))
-        split.addWidget(self.panel.view)
-        split.addWidget(right)
-        split.setStretchFactor(1, 1)
-        split.setSizes([340, 900, 330])
-        outer = QSplitter(Qt.Vertical)
-        outer.addWidget(split)
-        outer.addWidget(self.panel.tabs)
-        outer.setStretchFactor(0, 3)
-        outer.setStretchFactor(1, 2)
-        QHBoxLayout(self).addWidget(outer)
+        tab_layout(self, controls, self.panel.view, right, self.panel.tabs)
 
         self._models = {}
         self._new_shape = True
