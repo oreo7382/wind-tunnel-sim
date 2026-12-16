@@ -224,7 +224,7 @@ def airfoil_polar(args) -> str:
     sec = _section(p["name"], int(p.get("n_panels", 160)))
     fs = _freestream(p)
     s = _settings(p, chord=float(p["chord"]), span=float(p["span"]))
-    pol = a2.polar(sec, fs, s, np.arange(-10.0, 22.5, 1.0))
+    pol = a2.polar(sec, fs, s, np.asarray(p.get("alphas", np.arange(-10.0, 22.5, 1.0)), float))  # the page sends one at a time
     return json.dumps({k: _arr(v) for k, v in pol.items()})
 
 
@@ -368,7 +368,8 @@ def prop_map(args) -> str:
     m = _prop_model(p)
     fs = _freestream(p)
     pd = m.geo.pitch / m.geo.diameter
-    data = m.sweep_advance_ratio(float(p["rpm"]), fs, _settings(p), np.linspace(0.0, pd * 1.25, 11))
+    j = np.asarray(p.get("J", np.linspace(0.0, pd * 1.25, 11)), float)  # the page sends one at a time
+    data = m.sweep_advance_ratio(float(p["rpm"]), fs, _settings(p), j).reshape(-1, 4)
     return json.dumps({"J": _arr(data[:, 0]), "CT": _arr(data[:, 1]), "CP": _arr(data[:, 2]), "eta": _arr(data[:, 3])})
 
 

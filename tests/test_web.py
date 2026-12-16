@@ -1,4 +1,5 @@
 """The browser version: the Python bridge runs in normal Python, and the site builds."""
+import base64
 import json
 import re
 import shutil
@@ -7,6 +8,7 @@ import sys
 import zipfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -59,6 +61,20 @@ def test_wing_and_propeller_runs():
     prop = run("prop_run", name="NACA 4412", diameter=1.8, hub=0.15, blades=2, pitch=1.5, c_root=0.12,
                c_tip=0.06, n_el=12, rpm=2400, speed=40, station=0.75)
     assert prop["summary"]["T"] > 0 and 0.6 < prop["summary"]["eta"] < 0.95
+
+
+def test_sweeps_run_one_point_at_a_time():
+    # the page sends one sweep point per call, so the sweep button can show the progress
+    def values(out, key):
+        return np.frombuffer(base64.b64decode(out[key]["f32"]), "<f4")
+
+    polar = run("airfoil_polar", name="NACA 2412", speed=50, chord=1, span=1, alphas=[4])
+    assert list(values(polar, "alpha")) == [4] and values(polar, "cl")[0] == pytest.approx(0.671, abs=0.02)
+    prop = dict(name="NACA 4412", diameter=1.8, hub=0.15, blades=2, pitch=1.5, c_root=0.12, c_tip=0.06, n_el=12,
+                rpm=2400, speed=40)
+    assert len(values(run("prop_map", **prop), "J")) == 11
+    one = run("prop_map", **prop, J=[0.5])
+    assert list(values(one, "J")) == [0.5] and 0 < values(one, "eta")[0] < 1
 
 
 def test_blunt_run_every_shape():
