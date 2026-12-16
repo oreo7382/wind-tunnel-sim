@@ -208,12 +208,12 @@ table.results tr.head td { font-weight: 600; padding-top: 12px; color: var(--tex
 table.results tr.head button.fold { font-weight: 600; width: 100%; }
 .results-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; min-height: 28px; }
 .results-head h2 { margin: 0 auto 0 0; font-size: 14px; font-weight: 600; }
-/* magnifier that unrolls into the search field; app.js sets its width and rolls the icon */
+/* magnifier that grows into the search field; app.js sets its width, the icon stays at its left edge */
 .search-box { position: relative; display: flex; }
 .search { height: 28px; padding: 0 8px 0 22px; border: 1px solid var(--border); border-radius: 14px;
   background: var(--bg); color: var(--text); font: 12px system-ui, sans-serif; cursor: pointer; }
 .search:focus { cursor: text; outline: none; border-color: var(--accent); }
-.search-icon { position: absolute; left: -7px; top: 7px; width: 14px; height: 14px; pointer-events: none;
+.search-icon { position: absolute; left: 7px; top: 7px; width: 14px; height: 14px; pointer-events: none;
   fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
 /* shimmering skeleton over the results until the first ones arrive */
 .results-box { position: relative; }

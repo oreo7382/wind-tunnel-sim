@@ -389,8 +389,8 @@ function showRows(table) {
   }
 }
 
-// Magnifier button that unrolls into a search field (the icon rolls along as it opens), then the icon slides
-// aside to the field's left edge. Escape, or leaving it empty, rolls it back up.
+// Magnifier button that grows leftward into a search field, the icon sliding along with the field's left edge.
+// Escape, or leaving it empty, shrinks it back.
 function searchExpand(hint, onQuery) {
   const SIZE = 28, FULL = 200;
   const input = h("input", { type: "search", class: "search", "aria-label": hint, title: hint, spellcheck: "false" });
@@ -402,13 +402,8 @@ function searchExpand(hint, onQuery) {
   let t = 0;
   const step = (v) => {
     t = v;
-    const w = SIZE + (FULL - SIZE) * outCubic(t / 0.6);
-    const mid = w / 2, edge = SIZE / 2;
-    const cx = mid + (edge - mid) * outCubic((t - 0.6) / 0.4); // centred while unrolling, then aside
-    input.style.width = `${w}px`;
+    input.style.width = `${SIZE + (FULL - SIZE) * outCubic(t)}px`;
     input.placeholder = t >= 0.99 ? hint : "";
-    // rolls one full turn like a wheel as the field grows leftward, so it ends upright
-    icon.style.transform = `translateX(${cx}px) rotate(${(-360 * (w - cx - edge)) / (FULL - SIZE)}deg)`;
   };
   const open = (opening) => {
     const from = t, to = +opening;

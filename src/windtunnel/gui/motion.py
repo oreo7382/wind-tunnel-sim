@@ -1,6 +1,6 @@
 """Animated controls: a squash-and-stretch toggle, a magnetic button that turns into its own progress bar, a tab bar
 whose pill glides edge by edge, a shimmer skeleton that hands over to the content, a popup that grows out of its
-button and a search icon that unrolls into a field."""
+button and a search icon that slides open into a field."""
 from __future__ import annotations
 
 import math
@@ -419,8 +419,8 @@ class OriginMenu(QFrame):
 
 
 class SearchExpand(QLineEdit):
-    """Magnifier button that unrolls into a search field (the icon rolls along as it opens), then the icon slides
-    aside to the field's left edge. Escape, or leaving it empty, rolls it back up."""
+    """Magnifier button that grows leftward into a search field, the icon sliding along with the field's left
+    edge. Escape, or leaving it empty, shrinks it back."""
     SIZE = 28
 
     def __init__(self, hint, width=200, parent=None):
@@ -443,7 +443,7 @@ class SearchExpand(QLineEdit):
 
     def _step(self, t):
         self._t = t
-        self.setFixedWidth(round(self.SIZE + (self._full - self.SIZE) * ease(t / 0.6)))
+        self.setFixedWidth(round(self.SIZE + (self._full - self.SIZE) * ease(t)))
         self.setPlaceholderText(self._hint if t >= 0.99 else "")
         self.update()
 
@@ -468,10 +468,6 @@ class SearchExpand(QLineEdit):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(QPen(self.palette().placeholderText().color(), 1.6))
-        mid, edge = self.width() / 2, self.SIZE / 2
-        cx = mid + (edge - mid) * ease((self._t - 0.6) / 0.4)  # centred while unrolling, then aside
-        p.translate(cx, self.height() / 2)
-        # rolls one full turn like a wheel as the field grows leftward, so it ends upright
-        p.rotate(-360 * (self.width() - cx - edge) / (self._full - self.SIZE))
+        p.translate(self.SIZE / 2, self.height() / 2)  # pinned to the left edge, so it slides as the field grows
         p.drawEllipse(QPointF(-1.5, -1.5), 4.5, 4.5)
         p.drawLine(QPointF(1.8, 1.8), QPointF(5.5, 5.5))
