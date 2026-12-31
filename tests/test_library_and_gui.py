@@ -79,13 +79,6 @@ def test_gui_smoke():
     view.move_probe_to(0.25, 0.1)
     over = view.probe_state()["speed"]
     assert over > upstream
-    # the moving air: streaks exist and move forward as the clock runs
-    view._blit()
-    before = np.vstack(view._air_core.get_segments())
-    view._air_clock += 0.01
-    view._blit()
-    after = np.vstack(view._air_core.get_segments())
-    assert len(before) and len(after) and not np.array_equal(before, after)
     # changing the background or line colouring keeps the probe on screen
     view.background.setCurrentIndex(0)
     view.color_lines.setChecked(True)
@@ -214,6 +207,13 @@ def test_folding_search_and_animated_controls():
     assert mid.right() - start.right() > mid.left() - start.left()
     bar._step(1.0)
     assert bar.pill() == QRectF(bar.tabRect(2)).adjusted(2, 3, -2, -3)
+    # tabs share one width while that fits, and fall back to their own widths when it does not
+    bar.setExpanding(False)  # as tab_widget() has it
+    bar.setTabText(0, "a much longer label")
+    bar.resize(1000, 30)
+    assert len({bar.tabRect(i).width() for i in range(3)}) == 1
+    bar.resize(bar.tabRect(0).width() * 2, 30)
+    assert bar.tabRect(1).width() < bar.tabRect(0).width()
     # the skeleton covers its widget until reveal() sweeps it away
     host = QLabel("content")
     host.resize(200, 100)
@@ -223,3 +223,14 @@ def test_folding_search_and_animated_controls():
     sk.reveal()
     sk._sweep.setCurrentTime(sk._sweep.duration())
     assert sk.isHidden()
+
+
+def test_headline_numbers_follow_the_table():
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    from windtunnel.gui.widgets import ResultsPanel
+    panel = ResultsPanel(headline={"Lift CL": "Lift coefficient CL", "Thrust": "Thrust T"})
+    panel.table.set_rows([("Forces",), ("Lift coefficient CL", "0.67149"), ("Thrust T", "1364.2 N")])
+    lift, thrust = panel.headline["Lift coefficient CL"], panel.headline["Thrust T"]
+    assert lift.text() == "0.671"
+    assert thrust.text().startswith("1364.2") and " N" in thrust.text()

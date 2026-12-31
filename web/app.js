@@ -118,8 +118,9 @@ function plotLayout(extra = {}) {
   const axis = { gridcolor: grid, zerolinecolor: grid, linecolor: grid, automargin: true };
   return {
     paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
-    colorway: ["#1f6fd1", "#d1491f", "#2a9d4a"],
-    font: { color: text, size: 11, family: "system-ui, sans-serif" },
+    colorway: ["--c1", "--c2", "--c3"].map(cssVar),
+    font: { color: text, size: 11, family: cssVar("--sans") },
+    modebar: { bgcolor: "rgba(0,0,0,0)", color: cssVar("--muted"), activecolor: cssVar("--accent") },
     margin: { l: 50, r: 14, t: 28, b: 40 },
     legend: { orientation: "h", y: -0.38, yanchor: "top", font: { size: 10 } },
     xaxis: { ...axis, ...(extra.xaxis || {}) }, yaxis: { ...axis, ...(extra.yaxis || {}) },
@@ -135,8 +136,8 @@ function plot(el, traces, layout) {
 // Recolour the charts when the system theme changes, keeping their zoom and camera.
 // A line in a theme colour names its CSS variable in `meta`.
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-  const { font, xaxis, yaxis } = plotLayout();
-  const colors = { "font.color": font.color };
+  const { font, xaxis, yaxis, colorway, modebar } = plotLayout();
+  const colors = { "font.color": font.color, colorway, modebar };
   for (const k of ["gridcolor", "zerolinecolor", "linecolor"]) {
     colors[`xaxis.${k}`] = xaxis[k];
     colors[`yaxis.${k}`] = yaxis[k];
@@ -484,9 +485,8 @@ function sweepButton(text, onClick) {
 
   let morph = 0, progress = 0, busy = false; // morph: 0 button, 1 progress bar
   const paint = () => {
-    const m = morph, H = btn.offsetHeight;
+    const m = morph;
     body.style.top = body.style.bottom = `${22 * m}%`; // the bar is slimmer
-    body.style.borderRadius = `${6 + ((H * (1 - 0.44 * m)) / 2 - 6) * m}px`;
     body.style.background = `color-mix(in srgb, var(--track) ${100 * m}%, var(--accent))`;
     fill.style.width = `${m > 0 ? 100 * progress : 0}%`;
     // the label cross-fades to the progress text and back; as a bar, it changes colour where the fill passes under it
@@ -548,7 +548,7 @@ function originMenu(text, title, ...content) {
     tween(panel, 260, outCubic, (t) => {
       const l = Math.max(0, o.l * (1 - t)), top = Math.max(0, o.t * (1 - t));
       const r = Math.min(W, o.r + (W - o.r) * t), bottom = Math.min(H, o.b + (H - o.b) * t);
-      panel.style.clipPath = `inset(${top}px ${W - r}px ${H - bottom}px ${l}px round 8px)`;
+      panel.style.clipPath = `inset(${top}px ${W - r}px ${H - bottom}px ${l}px round 14px)`;
       panel.style.opacity = 0.2 + 0.8 * t;
     });
     panel.querySelector("select, input")?.focus();
@@ -631,7 +631,8 @@ function buildControls(container, spec, onChange) {
     } else if (item.type === "airfoil") {
       const inp = h("input", { type: "text", id, list: "airfoil-list", value: item.value, spellcheck: "false" });
       inp.addEventListener("change", onChange);
-      field.append(inp, h("div", { class: "info" }, "Pick from ~1,000 built-in airfoils or type any NACA code (e.g. 4415, 23012, 0012-34)."));
+      inp.title = "Any NACA code works, e.g. 4415, 23012 or 0012-34";
+      field.append(inp);
       inputs[item.key] = { get: () => inp.value.trim(), el: inp };
     } else if (item.type === "speed") {
       const num = h("input", { type: "number", id, min: item.allowZero ? 0 : 0.1, step: "any", value: item.value });
@@ -685,7 +686,7 @@ const ALONG = [["Speed V/V∞", "speed_ratio", 1], ["Speed (m/s)", "speed", 1], 
 // The picture goes in parent (the middle column); its plot tabs go in below, the full-width strip underneath.
 function flowPanel(parent, below, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOptions } = {}) {
   const canvasEl = h("canvas", { class: "flow" });
-  const flowBox = h("div", { class: "flow-box" }, canvasEl, infoButton(info)); // the canvas needs a parent for its air layer
+  const flowBox = h("div", { class: "flow-box" }, canvasEl, infoButton(info));
   let lineKey = null, frame = 0, lastProbe = null, lastLine = null;
   const fc = new FlowCanvas(canvasEl, {
     xLabel, yLabel,
@@ -699,16 +700,14 @@ function flowPanel(parent, below, { info, cpInfo, xLabel = "x/c", yLabel = "y/c"
     ["mach", "Local Mach number"]].map(([v, t]) => h("option", { value: v, selected: v === "cp" }, t)));
   const nLines = h("input", { type: "number", id: `lines-${++uid}`, min: 6, max: 80, value: 30 });
   const colorSw = toggleSwitch("Colour by speed", false, () => { fc.colorBySpeed = colorSw.input.checked; fc.draw(); });
-  const airSw = toggleSwitch("Moving air", fc.airPlaying, () => fc.setAirPlaying(airSw.input.checked));
-  airSw.label.title = "Streaks travel along the streamlines at the local speed: V∞ always crosses the picture in the same time.";
   const panBtn = h("button", { title: "Toggle pan mode (or Shift-drag)" }, "Pan");
   // the picture's display settings live in a menu at the end of the bar, out of the way until wanted
   const viewbar = h("div", { class: "viewbar" },
     h("button", { onclick: () => fc.zoom(1 / 1.3) }, "+"), h("button", { onclick: () => fc.zoom(1.3) }, "−"),
     panBtn, h("button", { onclick: () => fc.resetView() }, "Reset view"),
-    originMenu("Display ▾", "Background colours, streamlines and moving air",
+    originMenu("Display ▾", "Background colours and streamlines",
       h("label", { for: bg.id }, "Background"), bg, h("label", { for: nLines.id }, "Streamlines"), nLines,
-      colorSw.label, airSw.label));
+      colorSw.label));
   const tabBar = h("div", { class: "subtabs" });
   const panels = h("div");
   parent.append(h("div", { class: "card center" }, viewbar, flowBox));
@@ -781,10 +780,10 @@ function flowPanel(parent, below, { info, cpInfo, xLabel = "x/c", yLabel = "y/c"
   function drawCp() {
     if (!cpChart || !cpData) return;
     const c = cpData, traces = [];
-    const colors = { upper: "#1f6fd1", lower: "#d1491f" };
+    const vars = { upper: "--c1", lower: "--c2" };
     for (const side of ["upper", "lower"]) {
-      traces.push({ x: c[side].x, y: c[side].cp, mode: "lines", name: `${side} surface`, line: { color: colors[side], width: 2 } });
-      if (c.model === "subsonic") traces.push({ x: c[side].x, y: c[side].cp0, mode: "lines", name: `${side}, incompressible`, line: { color: colors[side], width: 1, dash: "dash" } });
+      traces.push({ x: c[side].x, y: c[side].cp, mode: "lines", name: `${side} surface`, line: { color: cssVar(vars[side]), width: 2 }, meta: vars[side] });
+      if (c.model === "subsonic") traces.push({ x: c[side].x, y: c[side].cp0, mode: "lines", name: `${side}, incompressible`, line: { color: cssVar(vars[side]), width: 1, dash: "dash" }, meta: vars[side] });
     }
     if (c.cp_crit != null) traces.push({ x: [0, 1], y: [c.cp_crit, c.cp_crit], mode: "lines", name: `Cp* (sonic) = ${c.cp_crit.toFixed(2)}`, line: { color: cssVar("--muted"), dash: "dot" }, meta: "--muted" });
     if (surfPoint) traces.push({ x: [surfPoint.x], y: [surfPoint.cp], mode: "markers", name: "surface point", marker: { size: 9, color: "#ff2d2d", line: { color: "#fff", width: 1.5 } } });
@@ -794,7 +793,7 @@ function flowPanel(parent, below, { info, cpInfo, xLabel = "x/c", yLabel = "y/c"
   const opts = () => ({ background: bg.value, n_lines: parseInt(nLines.value, 10) || 30 });
   bg.addEventListener("change", () => onOptions && onOptions());
   nLines.addEventListener("change", () => onOptions && onOptions());
-  panBtn.addEventListener("click", () => { fc.panMode = !fc.panMode; panBtn.style.borderColor = fc.panMode ? cssVar("--accent") : ""; });
+  panBtn.addEventListener("click", () => { fc.panMode = !fc.panMode; panBtn.style.borderColor = fc.panMode ? "var(--accent)" : ""; });
 
   return {
     fc, addTab, select, options: opts,
@@ -804,21 +803,31 @@ function flowPanel(parent, below, { info, cpInfo, xLabel = "x/c", yLabel = "y/c"
 }
 
 // ------------------------------------------------------------------ layout helper
-// openSections: see resultsTable
-function tabLayout(name, openSections) {
+// openSections: see resultsTable; headline: [label, row name] of the results shown large above the table
+function tabLayout(name, openSections, headline) {
   const section = h("section", { class: "tab", id: `tab-${name}` });
   const controls = h("aside", { class: "card controls", id: `ctl-${name}` });
   const center = h("div", { class: "center" });
   const below = h("div", { class: "below" });
   const warnings = h("div", { class: "warnings" });
   const table = resultsTable(openSections);
-  const box = h("div", { class: "results-box" }, table);
+  const big = h("dl", { class: "headline" });
+  const box = h("div", { class: "results-box" }, big, table);
+  const showResults = (rows) => {
+    const values = new Map(rows);
+    big.replaceChildren(...headline.map(([label, row]) => {
+      const [, num, unit] = values.get(row).match(/^(\S+)\s*(.*)$/);
+      const short = /^-?\d{1,2}\.\d+$/.test(num) ? (+num).toPrecision(3) : num; // the table has every digit
+      return h("div", {}, h("dt", {}, label), h("dd", {}, short, unit ? h("small", {}, unit) : null));
+    }));
+    renderRows(table, rows);
+  };
   const search = searchExpand("Find a result", (q) => { table.query = q; showRows(table); });
   const right = h("aside", { class: "card results-col" }, h("div", { class: "results-head" }, h("h2", {}, "Results"), search),
     warnings, box);
   section.append(controls, center, right, below);
   document.getElementById("app").append(section);
-  return { section, controls, center, below, warnings, table, skeleton: skeleton(box) };
+  return { section, controls, center, below, warnings, showResults, skeleton: skeleton(box) };
 }
 
 // belows: a slot per sub-tab in the full-width strip, shown with it, for a flow picture's plot tabs
@@ -844,10 +853,11 @@ function subTabs(parent, below, names) {
 
 // ------------------------------------------------------------------ 2-D airfoil tab
 function airfoilTab() {
-  const L = tabLayout("airfoil", ["Coefficients", "Forces"]);
+  const L = tabLayout("airfoil", ["Coefficients", "Forces"],
+    [["Lift CL", "Lift coefficient CL"], ["Drag CD", "Drag coefficient CD"], ["Lift / drag", "Lift / drag"]]);
   const spec = [
     { type: "group", label: "Airfoil" },
-    { type: "airfoil", key: "name", label: "Airfoil", value: "NACA 2412" },
+    { type: "airfoil", key: "name", label: "Pick one of ~1,000 or type a NACA code", value: "NACA 2412" },
     { type: "number", key: "n_panels", label: "Panels", min: 60, max: 300, step: 20, value: 160 },
     { type: "group", label: "Angle of attack" },
     { type: "range", key: "alpha", label: "α", min: -20, max: 25, step: 0.5, value: 4, unit: "°" },
@@ -880,7 +890,7 @@ function airfoilTab() {
     fp.setField(r.field, !geometryChanged);
     geometryChanged = false;
     fp.setCp(r.cp, r.surface_point);
-    renderRows(L.table, r.rows);
+    L.showResults(r.rows);
     L.skeleton.reveal();
     renderWarnings(L.warnings, r.warnings);
     ctl.info("freestream", r.freestream);
@@ -910,10 +920,10 @@ function airfoilTab() {
 
 // ------------------------------------------------------------------ 3-D wing tab
 function wingTab() {
-  const L = tabLayout("wing", ["Coefficients", "Forces"]);
+  const L = tabLayout("wing", ["Coefficients", "Forces"], [["Lift CL", "CL"], ["Drag CD", "CD total"], ["Lift / drag", "L / D"]]);
   const spec = [
     { type: "group", label: "Wing section" },
-    { type: "airfoil", key: "name", label: "Airfoil", value: "NACA 2412" },
+    { type: "airfoil", key: "name", label: "Pick one of ~1,000 or type a NACA code", value: "NACA 2412" },
     { type: "group", label: "Planform" },
     { type: "number", key: "span_b", label: "Span b", min: 0.2, max: 80, step: 0.5, value: 10, unit: "m" },
     { type: "number", key: "root", label: "Root chord", min: 0.05, max: 20, step: 0.1, value: 1.6, unit: "m" },
@@ -950,7 +960,7 @@ function wingTab() {
     drawSpan(r);
     fp.setField(r.section.field, true);
     fp.setCp(r.section.cp);
-    renderRows(L.table, r.rows);
+    L.showResults(r.rows);
     L.skeleton.reveal();
     renderWarnings(L.warnings, r.warnings);
     ctl.info("freestream", r.freestream);
@@ -994,12 +1004,12 @@ function wingTab() {
     plot(spanCharts[1], [{ x: eta, y: S.loading, mode: "lines", name: "this wing" },
       { x: eta, y: S.elliptic, mode: "lines", line: { dash: "dash", color: cssVar("--muted") }, meta: "--muted", name: "elliptic (same CL)" }],
     { ...common, title: { text: "Span loading c·cl / c̄", font: { size: 12 } } });
-    plot(spanCharts[2], [{ x: eta, y: S.alpha_i, mode: "lines", name: "induced angle αi", line: { color: "#d1491f" } },
-      { x: eta, y: S.alpha_eff, mode: "lines", name: "effective angle α_eff", line: { color: "#2a9d4a" } },
+    plot(spanCharts[2], [{ x: eta, y: S.alpha_i, mode: "lines", name: "induced angle αi", line: { color: cssVar("--c2") }, meta: "--c2" },
+      { x: eta, y: S.alpha_eff, mode: "lines", name: "effective angle α_eff", line: { color: cssVar("--c3") }, meta: "--c3" },
       { x: [-1, 1], y: [S.alpha, S.alpha], mode: "lines", line: { dash: "dot", color: cssVar("--muted") }, meta: "--muted", name: "geometric α" }],
     { ...common, title: { text: "Angles [°]", font: { size: 12 } } });
     plot(spanCharts[3], [{ x: eta, y: S.chord, mode: "lines", name: "chord [m]" },
-      { x: eta, y: S.cd, mode: "lines", name: "profile cd", yaxis: "y2", line: { color: "#d1491f" } }],
+      { x: eta, y: S.cd, mode: "lines", name: "profile cd", yaxis: "y2", line: { color: cssVar("--c2") }, meta: "--c2" }],
     { ...common, title: { text: "Chord and section drag", font: { size: 12 } },
       yaxis2: { overlaying: "y", side: "right", gridcolor: "rgba(0,0,0,0)", color: cssVar("--text") } });
   }
@@ -1008,10 +1018,11 @@ function wingTab() {
 
 // ------------------------------------------------------------------ propeller tab
 function propTab() {
-  const L = tabLayout("prop", ["Performance"]);
+  const L = tabLayout("prop", ["Performance"],
+    [["Thrust", "Thrust T"], ["Power", "Shaft power P"], ["Efficiency η", "Propulsive efficiency η"]]);
   const spec = [
     { type: "group", label: "Blade section" },
-    { type: "airfoil", key: "name", label: "Airfoil", value: "NACA 4412" },
+    { type: "airfoil", key: "name", label: "Pick one of ~1,000 or type a NACA code", value: "NACA 4412" },
     { type: "group", label: "Propeller geometry" },
     { type: "number", key: "diameter", label: "Diameter", min: 0.05, max: 8, step: 0.05, value: 1.8, unit: "m" },
     { type: "number", key: "hub", label: "Hub radius / R", min: 0.05, max: 0.5, step: 0.01, value: 0.15 },
@@ -1049,7 +1060,7 @@ function propTab() {
     blade.setField(r.section.field, true);
     blade.setCp(r.section.cp);
     drawLoading(r);
-    renderRows(L.table, r.rows);
+    L.showResults(r.rows);
     L.skeleton.reveal();
     renderWarnings(L.warnings, r.warnings);
     ctl.info("freestream", r.freestream);
@@ -1089,7 +1100,7 @@ function propTab() {
 
 // ------------------------------------------------------------------ blunt-body tab
 function bluntTab(shapes) {
-  const L = tabLayout("blunt", ["Forces"]);
+  const L = tabLayout("blunt", ["Forces"], [["Drag CD", "Drag coefficient CD"], ["Drag force", "Drag force"]]);
   const spec = [
     { type: "group", label: "Body" },
     { type: "select", key: "shape", label: "Shape", options: shapes, value: shapes[0] },
@@ -1120,7 +1131,7 @@ function bluntTab(shapes) {
     shapeChanged = false;
     drawCp(r.cp);
     drawRe(r.drag_re, r.name);
-    renderRows(L.table, r.rows);
+    L.showResults(r.rows);
     L.skeleton.reveal();
     renderWarnings(L.warnings, r.warnings);
     ctl.info("freestream", r.freestream);
@@ -1128,10 +1139,10 @@ function bluntTab(shapes) {
   }, (err) => renderWarnings(L.warnings, [], err.message.split("\n").slice(-2).join(" ")));
 
   function drawCp(c) {
-    const traces = [{ x: c.angle, y: c.cp, mode: "lines", name: "potential flow", line: { color: "#1f6fd1", width: 2 } }];
+    const traces = [{ x: c.angle, y: c.cp, mode: "lines", name: "potential flow", line: { color: cssVar("--c1"), width: 2 }, meta: "--c1" }];
     if (c.exact) {
       traces.push({ x: c.theta, y: c.exact, mode: "lines", name: "exact 1 − 4 sin²θ", line: { dash: "dot", color: cssVar("--text") }, meta: "--text" });
-      traces.push({ x: c.theta, y: c.measured, mode: "lines", name: "typical measured (Re≈1e5)", line: { dash: "dash", color: "#d1491f" } });
+      traces.push({ x: c.theta, y: c.measured, mode: "lines", name: "typical measured (Re≈1e5)", line: { dash: "dash", color: cssVar("--c2") }, meta: "--c2" });
     }
     const shapes = c.separation == null ? [] : [c.separation, -c.separation].map((x) => (
       { type: "line", x0: x, x1: x, y0: 0, y1: 1, yref: "paper", line: { color: "red", width: 1 } }));

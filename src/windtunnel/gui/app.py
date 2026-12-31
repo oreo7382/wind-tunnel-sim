@@ -4,8 +4,11 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QAction, QIcon, QKeySequence
-from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
+from PySide6.QtWidgets import (
+    QApplication, QFileDialog, QLabel, QMainWindow, QMenuBar, QMessageBox, QVBoxLayout, QWidget,
+)
 
 from .. import __version__
 
@@ -48,17 +51,39 @@ class MainWindow(QMainWindow):
         from .tab_propeller import PropellerTab
         from .tab_wing import WingTab
         from .motion import tab_widget
-        self.tabs = tab_widget()
+        from .theme import Backdrop
+        self.backdrop = Backdrop(self.palette())
+        self.tabs = tab_widget(primary=True)
         self.tabs.addTab(AirfoilTab(), "2D Airfoil")
         self.tabs.addTab(WingTab(), "3D Wing")
         self.tabs.addTab(PropellerTab(), "Propeller")
         self.tabs.addTab(BluntTab(), "Blunt Bodies")
-        self.setCentralWidget(self.tabs)
+        brand = QLabel(f'Virtual Wind <span style="font-family: Instrument Serif; font-style: italic; font-size: 16pt;'
+                       f' color: {self.palette().highlight().color().name()}">Tunnel</span>')
+        brand.setObjectName("brand")
+        self.tabs.setCornerWidget(brand, Qt.TopLeftCorner)
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(12, 10, 12, 0)
+        lay.addWidget(self.tabs)
+        self.setCentralWidget(page)
         self._menus()
+        for corner in (Qt.TopLeftCorner, Qt.TopRightCorner):  # as tall as the tabs, or Qt lines them up at the bottom
+            if self.tabs.cornerWidget(corner):
+                self.tabs.cornerWidget(corner).setMinimumHeight(self.tabs.tabBar().sizeHint().height())
         self.statusBar().showMessage("Drag the red probe along a streamline to explore the flow.")
 
+    def paintEvent(self, _e):
+        top = self.tabs.mapTo(self, self.tabs.rect().topLeft())
+        self.backdrop.paint(self, QRectF(top.x(), top.y(), self.tabs.width(), self.tabs.tabBar().height()))
+
     def _menus(self):
-        m = self.menuBar().addMenu("&File")
+        bar = QMenuBar()
+        if sys.platform == "darwin":
+            self.setMenuBar(bar)  # the menus belong at the top of the screen there
+        else:
+            self.tabs.setCornerWidget(bar, Qt.TopRightCorner)
+        m = bar.addMenu("&File")
         save = QAction("Save flow picture…", self)
         save.setShortcut(QKeySequence.Save)
         save.triggered.connect(self.save_picture)
@@ -67,7 +92,7 @@ class MainWindow(QMainWindow):
         quit_.setShortcut(QKeySequence.Quit)
         quit_.triggered.connect(self.close)
         m.addAction(quit_)
-        h = self.menuBar().addMenu("&Help")
+        h = bar.addMenu("&Help")
         a = QAction("Quick start", self)
         a.triggered.connect(lambda: QMessageBox.information(self, "Quick start", HELP))
         h.addAction(a)
@@ -89,6 +114,14 @@ class MainWindow(QMainWindow):
 ICON = Path(__file__).resolve().parent.parent / "assets" / "windtunnel.png"
 
 
+def prepare(app):
+    """Set the look of the windows and of the graphs in them."""
+    from .theme import apply_theme
+    from .widgets import match_graphs_to_palette
+    apply_theme(app)
+    match_graphs_to_palette()
+
+
 def main(argv=None):
     if sys.platform == "win32":
         # give the app its own taskbar entry and icon instead of Python's
@@ -97,8 +130,7 @@ def main(argv=None):
     app = QApplication(sys.argv if argv is None else argv)
     app.setApplicationName("Virtual Wind Tunnel")
     app.setWindowIcon(QIcon(str(ICON)))
-    from .widgets import match_graphs_to_palette
-    match_graphs_to_palette()
+    prepare(app)
     win = MainWindow()
     win.show()
     return app.exec()

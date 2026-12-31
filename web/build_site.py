@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 PKG = ROOT / "src" / "windtunnel"
+ASSETS = PKG / "assets"
 PAGE_FILES = ("index.html", "style.css", "app.js", "flowcanvas.js", "worker.js")
 MARKER = ".windtunnel-site"
 
@@ -31,6 +32,7 @@ def build(out: Path) -> Path:
     (out / ".nojekyll").write_text("")
     sources = [WEB / n for n in PAGE_FILES] + [WEB / "py" / "bridge.py", PKG / "__init__.py", PKG / "graph_info.py"]
     sources += sorted((PKG / "physics").glob("*.py"))
+    shared = [*sorted(ASSETS.glob("*.ttf")), ASSETS / "FONTS.txt", *sorted(ASSETS.glob("*.jpg"))]
     version = hashlib.sha256(b"".join(p.read_bytes() for p in sources)).hexdigest()[:10]
     # cache-busting: every reference carries the content hash, so browsers fetch new versions
     rewrites = {
@@ -47,7 +49,9 @@ def build(out: Path) -> Path:
                 raise SystemExit(f"build_site: expected {old!r} in {name}")
             text = text.replace(old, new)
         (out / name).write_text(text, encoding="utf-8")
-    shutil.copy2(PKG / "assets" / "windtunnel.png", out / "icon.png")
+    shutil.copy2(ASSETS / "windtunnel.png", out / "icon.png")
+    for path in shared:
+        shutil.copy2(path, out / path.name)
     with zipfile.ZipFile(out / "windtunnel.zip", "w", zipfile.ZIP_DEFLATED) as z:
         z.write(WEB / "py" / "bridge.py", "bridge.py")
         z.write(PKG / "__init__.py", "windtunnel/__init__.py")
