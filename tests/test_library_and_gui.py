@@ -214,6 +214,13 @@ def test_folding_search_and_animated_controls():
     assert mid.right() - start.right() > mid.left() - start.left()
     bar._step(1.0)
     assert bar.pill() == QRectF(bar.tabRect(2)).adjusted(2, 3, -2, -3)
+    # tabs share one width while that fits, and fall back to their own widths when it does not
+    bar.setExpanding(False)  # as tab_widget() has it
+    bar.setTabText(0, "a much longer label")
+    bar.resize(1000, 30)
+    assert len({bar.tabRect(i).width() for i in range(3)}) == 1
+    bar.resize(bar.tabRect(0).width() * 2, 30)
+    assert bar.tabRect(1).width() < bar.tabRect(0).width()
     # the skeleton covers its widget until reveal() sweeps it away
     host = QLabel("content")
     host.resize(200, 100)

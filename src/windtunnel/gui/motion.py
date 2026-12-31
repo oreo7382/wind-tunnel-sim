@@ -257,6 +257,14 @@ class PillTabBar(QTabBar):
             f" QTabBar::tab:selected {{ color: palette({'window' if primary else 'window-text'}); }}"
             " QTabBar::tab:hover:!selected { background: rgba(128, 128, 128, 40); border-radius: 14px; }")
 
+    def tabSizeHint(self, index):
+        """Every tab as wide as the widest, so they are evenly spaced; sub-tabs too many for that keep their own widths."""
+        size = super().tabSizeHint(index)
+        widest = max(super(PillTabBar, self).tabSizeHint(i).width() for i in range(self.count()))
+        if self._primary or widest * self.count() <= self.width():
+            size.setWidth(widest)
+        return size
+
     def _step(self, t):
         self._t = t
         self.update()
