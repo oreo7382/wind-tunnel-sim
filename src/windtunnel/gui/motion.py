@@ -92,7 +92,7 @@ class Toggle(QCheckBox):
         s, k = math.sin(math.pi * self._pos), self.KNOB
         w, h = (k * (1 + 0.9 * s), k * (1 - 0.15 * s)) if s > 0 else (k * (1 + 0.45 * s), k * (1 - 0.45 * s))
         cx = track.left() + r + on * (self.W - 2 * r)
-        p.setBrush(QColor("white"))
+        p.setBrush(mix(QColor("white"), pal.highlightedText().color(), on))
         p.drawRoundedRect(QRectF(cx - w / 2, track.center().y() - h / 2, w, h), min(w, h) / 2, min(w, h) / 2)
         if keyboard_focus(self):
             p.setPen(QPen(pal.highlight().color(), 1.5))
@@ -198,7 +198,7 @@ class SweepButton(QPushButton):
         m = self._morph
         body = self._body().translated(self._lean)
         body.adjust(0, body.height() * 0.22 * m, 0, -body.height() * 0.22 * m)  # the bar is slimmer
-        r = 6 + (body.height() / 2 - 6) * m
+        r = body.height() / 2
         shape = QPainterPath()
         shape.addRoundedRect(body, r, r)
         accent = pal.highlight().color()
@@ -208,6 +208,11 @@ class SweepButton(QPushButton):
             accent = accent.lighter(112)
         track = mix(pal.window().color(), pal.windowText().color(), 0.18)
         p.setPen(Qt.NoPen)
+        glow = QColor(accent)
+        glow.setAlpha(14)
+        p.setBrush(glow)
+        for d in range(1, self.PAD):
+            p.drawRoundedRect(body.adjusted(-d, -d, d, d), r + d, r + d)
         p.fillPath(shape, mix(accent, track, m))
         p.setClipPath(shape)
         fill = QRectF(body.left(), body.top(), body.width() * self._progress * (m > 0), body.height())
@@ -234,18 +239,23 @@ class SweepButton(QPushButton):
 
 class PillTabBar(QTabBar):
     """Tab bar with a pill behind the current tab. On a switch the pill's leading edge sets off first and its
-    trailing edge catches up, so it stretches toward the new tab and then contracts onto it."""
+    trailing edge catches up, so it stretches toward the new tab and then contracts onto it.
+    ``primary``: the solid pill of the window's main tabs, instead of a faint one."""
 
-    def __init__(self, parent=None):
+    def __init__(self, primary=False, parent=None):
         super().__init__(parent)
+        self._primary = primary
         self._from = self._shown = None
         self._t = 1.0
         self._anim = animation(self, self._step, 460, QEasingCurve.Linear)
         self.currentChanged.connect(self._glide)
         self.setDrawBase(False)
         self.setStyleSheet(
-            "QTabBar::tab { background: transparent; border: none; padding: 6px 14px; margin: 3px 2px; }"
-            " QTabBar::tab:hover:!selected { background: rgba(128, 128, 128, 32); border-radius: 6px; }")
+            f"QTabBar::tab {{ background: transparent; border: none; margin: 3px 2px;"
+            f" padding: {'9px 18px' if primary else '6px 14px'}; }}"
+            f" QTabBar::tab:!selected {{ color: palette({'window-text' if primary else 'placeholder-text'}); }}"
+            f" QTabBar::tab:selected {{ color: palette({'window' if primary else 'window-text'}); }}"
+            " QTabBar::tab:hover:!selected { background: rgba(128, 128, 128, 40); border-radius: 14px; }")
 
     def _step(self, t):
         self._t = t
@@ -278,21 +288,24 @@ class PillTabBar(QTabBar):
             p = QPainter(self)
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(Qt.NoPen)
-            c = QColor(self.palette().highlight().color())
-            c.setAlpha(80)
+            c = QColor(self.palette().windowText().color())
+            if not self._primary:
+                c.setAlpha(34)
             p.setBrush(c)
             p.drawRoundedRect(pill, pill.height() / 2, pill.height() / 2)
             p.end()
         super().paintEvent(e)
 
 
-def tab_widget() -> QTabWidget:
-    """Tab widget with a PillTabBar that spans the full width, its tabs sharing it equally."""
+def tab_widget(primary=False) -> QTabWidget:
+    """Tab widget with a PillTabBar; the window's ``primary`` tabs sit in the middle of its top bar."""
     t = QTabWidget()
-    t.setTabBar(PillTabBar())
+    t.setTabBar(PillTabBar(primary))
+    if primary:
+        t.setStyleSheet("QTabWidget::tab-bar { alignment: center; }")
     t.setDocumentMode(True)
     t.tabBar().setDrawBase(False)  # document mode turns the base on, and it would paint over the pill
-    t.tabBar().setExpanding(True)
+    t.tabBar().setExpanding(False)
     return t
 
 
@@ -351,8 +364,9 @@ class Skeleton(QWidget):
         x = self._edge if self._edge is not None else -self.BAND / 2 + self._phase * (w + self.BAND)
         if self._edge is not None:
             p.setClipRect(QRectF(QPointF(x, 0), QPointF(w, h)))  # behind the band the real content already shows
-        p.fillRect(self.rect(), pal.base())
         p.setPen(Qt.NoPen)
+        p.setBrush(pal.base())
+        p.drawRoundedRect(self.rect(), 10, 10)
         p.setBrush(mix(pal.base().color(), pal.text().color(), 0.13))
         step, col = self.fontMetrics().height() + 12, w * 0.5
         for i, y in enumerate(range(8, h - step // 2, step)):
@@ -415,7 +429,7 @@ class OriginMenu(QFrame):
         pal = self.palette()
         p.setPen(QPen(mix(pal.window().color(), pal.windowText().color(), 0.25), 1))
         p.setBrush(pal.window())
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 14, 14)
 
 
 class SearchExpand(QLineEdit):
@@ -432,8 +446,8 @@ class SearchExpand(QLineEdit):
         self.setAccessibleName(hint)
         self.setToolTip(hint)
         self.setCursor(Qt.PointingHandCursor)
-        self.setStyleSheet(f"QLineEdit {{ border: 1px solid palette(mid); border-radius: {self.SIZE // 2}px;"
-                           f" background: palette(base); padding-left: {self.SIZE - 6}px; }}"
+        self.setStyleSheet(f"QLineEdit {{ border: 1px solid rgba(128, 128, 128, 90); border-radius: {self.SIZE // 2}px;"
+                           f" background: rgba(128, 128, 128, 30); padding: 0 4px 0 {self.SIZE - 6}px; min-height: {self.SIZE - 2}px; }}"
                            " QLineEdit:focus { border-color: palette(highlight); }")
 
     def _open(self, opening):

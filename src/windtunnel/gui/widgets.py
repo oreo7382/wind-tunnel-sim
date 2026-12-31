@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import html
 import math
+import re
 
 from cycler import cycler
-from PySide6.QtCore import QEvent, QMargins, QRectF, Qt, Signal, QTimer
+from PySide6.QtCore import QEvent, QMargins, QRectF, QSize, Qt, Signal, QTimer
 from PySide6.QtGui import QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+    QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
     QSizePolicy, QSlider, QSpinBox, QSplitter, QStyle, QStyleOptionGroupBox, QStyledItemDelegate, QTableWidget,
     QTableWidgetItem, QToolButton, QToolTip, QVBoxLayout, QWidget, QScrollArea, QAbstractItemView,
 )
@@ -23,6 +24,7 @@ from matplotlib.text import Text
 
 from ..graph_info import GRAPH_INFO
 from ..physics.atmosphere import Freestream, isa
+from .theme import SANS, is_dark
 from .motion import SearchExpand, Skeleton, SweepButton, Toggle, keyboard_focus, tab_widget  # noqa: F401  (re-exports)
 
 
@@ -36,14 +38,17 @@ def blend(t):
 def match_graphs_to_palette():
     """Draw the graphs in the window's colours, so a dark theme does not get glaring white figures.
     Call once after the QApplication exists."""
-    dark = QApplication.palette().color(QPalette.Window).lightness() < 128
+    dark = is_dark(QApplication.palette())
     rcParams.update({
-        "figure.facecolor": blend(0), "axes.facecolor": blend(0), "legend.facecolor": blend(0),
+        # clear on screen, where the glass panel shows through (Canvas); solid in saved pictures
+        "figure.facecolor": "none", "axes.facecolor": "none", "savefig.facecolor": blend(0), "legend.facecolor": blend(0.06),
+        "font.family": [SANS, "DejaVu Sans"],  # DejaVu for Greek letters and symbols
+        "axes.spines.top": False, "axes.spines.right": False,
         "text.color": blend(0.9), "axes.labelcolor": blend(0.9), "xtick.color": blend(0.7), "ytick.color": blend(0.7),
-        "axes.edgecolor": blend(0.4), "grid.color": blend(0.2), "legend.edgecolor": blend(0.3),
+        "axes.edgecolor": blend(0.3), "grid.color": blend(0.25), "legend.edgecolor": "none",
         **{f"axes3d.{a}axis.panecolor": blend(0.06) for a in "xyz"},
         # one blue for single-series graphs; orange and green only where a graph compares series
-        "axes.prop_cycle": cycler(color=["#5aa2ff", "#e8794a", "#4cc38a"] if dark else ["#1f6fd1", "#d1491f", "#2a9d4a"]),
+        "axes.prop_cycle": cycler(color=["#7fd0f7", "#f7a47e", "#4ade80"] if dark else ["#0b6fa4", "#c2541f", "#1f8a4c"]),
     })
 
 
@@ -218,7 +223,7 @@ class FlowConditions(Collapsible):
         row.addWidget(self.unit)
         self.info = QLabel()
         self.info.setWordWrap(True)
-        self.info.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
+        self.info.setObjectName("muted")
         form.addRow("Altitude", self.altitude)
         form.addRow("ISA temperature offset", self.dT)
         form.addRow("Speed", row)
@@ -289,13 +294,16 @@ class _WrapDelegate(QStyledItemDelegate):
 class ResultsTable(QTableWidget):
     """Two-column table of named results; header rows split it into sections that fold away on a click.
     ``open_sections``: names (or starts of names) of the sections that are open at first; None opens all."""
+    rows_changed = Signal(object)
 
     def __init__(self, open_sections=None, parent=None):
         super().__init__(0, 2, parent)
         self._open_names, self._closed, self._query = open_sections, None, ""
         self._meta = []  # per row: (section number, "gap" | "head" | "row")
         self.cellClicked.connect(lambda row, _col: self._toggle(row))
-        self.setHorizontalHeaderLabels(["Quantity", "Value"])
+        self.setHorizontalHeaderLabels(["Quantity", "Value"])  # for screen readers; the rows speak for themselves
+        self.horizontalHeader().setVisible(False)
+        self.setShowGrid(False)
         self.verticalHeader().setVisible(False)
         self.verticalHeader().setMinimumSectionSize(1)  # lets the section gap rows be short
         self.setItemDelegate(_WrapDelegate(self))
@@ -304,11 +312,11 @@ class ResultsTable(QTableWidget):
         self.horizontalHeader().sectionResized.connect(lambda *_: self._fit_rows())
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.NoSelection)
-        self.setAlternatingRowColors(True)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def set_rows(self, rows):
         """rows: list of (name, value_str) or (header_str,) tuples."""
+        self.rows_changed.emit(rows)
         # a blank row before every header after the first separates the sections
         rows = [r for k, row in enumerate(rows) for r in ([()] if len(row) == 1 and k else []) + [row]]
         if self._closed is None:  # sections are remembered by number, as some titles carry live values
@@ -320,9 +328,7 @@ class ResultsTable(QTableWidget):
         for i, row in enumerate(rows):
             if not row:
                 for col in (0, 1):
-                    item = QTableWidgetItem("")
-                    item.setBackground(self.palette().base())  # no alternating stripe in the gap
-                    self.setItem(i, col, item)
+                    self.setItem(i, col, QTableWidgetItem(""))
                 gaps.append(i)
                 self._meta.append((sec + 1, "gap"))
             elif len(row) == 1:
@@ -336,8 +342,11 @@ class ResultsTable(QTableWidget):
                 self.setItem(i, 1, QTableWidgetItem(""))
                 self._meta.append((sec, "head"))
             else:
-                self.setItem(i, 0, QTableWidgetItem(row[0]))
-                self.setItem(i, 1, QTableWidgetItem(row[1]))
+                name, value = QTableWidgetItem(row[0]), QTableWidgetItem(row[1])
+                name.setForeground(self.palette().placeholderText())
+                value.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self.setItem(i, 0, name)
+                self.setItem(i, 1, value)
                 self._meta.append((sec, "row"))
         # cap the name column so long section titles wrap onto a second line
         self.setColumnWidth(0, min(self.sizeHintForColumn(0) + 12, self.fontMetrics().averageCharWidth() * 26))
@@ -390,9 +399,10 @@ class ResultsTable(QTableWidget):
 
 class ResultsPanel(QWidget):
     """Results table under a title and a search field, with warnings above it and a skeleton over it until the
-    first results arrive. ``open_sections``: see ResultsTable."""
+    first results arrive. ``open_sections``: see ResultsTable. ``headline``: {label: row name} of the results
+    shown large above the table."""
 
-    def __init__(self, open_sections=None, parent=None):
+    def __init__(self, open_sections=None, headline=None, parent=None):
         super().__init__(parent)
         self.table = ResultsTable(open_sections)
         self.warn = WarningsLabel()
@@ -404,10 +414,34 @@ class ResultsPanel(QWidget):
         head.addWidget(self.search)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        self.headline = {}  # row name -> its large label
+        big = QHBoxLayout()
+        for label, row in (headline or {}).items():
+            col = QVBoxLayout()
+            col.setSpacing(0)
+            self.headline[row] = value = QLabel("–")
+            value.setObjectName("headline")
+            caption = QLabel(label)
+            caption.setObjectName("muted")
+            col.addWidget(value)
+            col.addWidget(caption)
+            big.addLayout(col)
+            big.addStretch(1)
+        self.table.rows_changed.connect(self._fill_headline)
         lay.addLayout(head)
+        lay.addLayout(big)
         lay.addWidget(self.warn)
         lay.addWidget(self.table, 1)
         self.skeleton = Skeleton(self.table)
+
+    def _fill_headline(self, rows):
+        for row in rows:
+            if len(row) == 2 and row[0] in self.headline:
+                num, _, unit = row[1].partition(" ")
+                if re.fullmatch(r"-?\d{1,2}\.\d+", num):
+                    num = f"{float(num):#.3g}"  # the table has every digit
+                self.headline[row[0]].setText(f'{num}<span style="font-family: {SANS}; font-style: normal; font-size: 9pt">'
+                                              f" {unit}</span>" if unit else num)
 
 
 class WarningsLabel(QLabel):
@@ -415,7 +449,7 @@ class WarningsLabel(QLabel):
         super().__init__(parent)
         self.setWordWrap(True)
         self.setTextFormat(Qt.RichText)
-        self.setStyleSheet("QLabel { background: rgba(230, 160, 0, 40); border-radius: 4px; padding: 6px; }")
+        self.setObjectName("warnings")
         self.hide()
 
     def set_warnings(self, items):
@@ -476,7 +510,7 @@ class ViewGizmo(Artist):
             if s > 0:
                 arts.append(Line2D([0, x], [0, y], color=c, lw=2, alpha=alpha, zorder=z))
                 arts.append(Text(1.22 * x, 1.22 * y, name.upper(), color=c, alpha=alpha, zorder=z,
-                                 ha="center", va="center", fontsize=9, fontweight="bold"))
+                                 ha="center", va="center", fontsize=9))
                 arts.append(Line2D([x], [y], marker="o", ms=5, color=c, alpha=alpha, zorder=z))
             else:
                 arts.append(Line2D([x], [y], marker="o", ms=5, mfc="white", mec=c, alpha=alpha, zorder=z))
@@ -553,17 +587,34 @@ def add_graph_info(canvas, keys):
     place()
 
 
+class Canvas(FigureCanvasQTAgg):
+    """Figure canvas that lets the panel behind it show through where the figure is clear."""
+
+    def __init__(self, figure):
+        super().__init__(figure)
+        self.setAttribute(Qt.WA_OpaquePaintEvent, False)
+
+
+class Toolbar(NavigationToolbar2QT):
+    """Matplotlib's toolbar without its two dialogs for margins and line styles."""
+    toolitems = [t for t in NavigationToolbar2QT.toolitems if t[0] not in ("Subplots", "Customize")]
+
+    def __init__(self, canvas, parent):
+        super().__init__(canvas, parent)
+        self.setIconSize(QSize(16, 16))
+
+
 class PlotCanvas(QWidget):
     """Matplotlib figure with a navigation toolbar. ``info``: the GRAPH_INFO key of each subplot."""
 
     def __init__(self, nrows=1, ncols=1, projection=None, toolbar=True, parent=None, figsize=(6, 4), *, info):
         super().__init__(parent)
         self.figure = Figure(figsize=figsize, layout="constrained")
-        self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas = Canvas(self.figure)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         if toolbar:
-            self.toolbar = NavigationToolbar2QT(self.canvas, self)
+            self.toolbar = Toolbar(self.canvas, self)
             lay.addWidget(self.toolbar)
         lay.addWidget(self.canvas, 1)
         self.pinnable = True  # clicking a dot pins its value box
@@ -703,21 +754,36 @@ def scroll_panel(widget: QWidget, width=330) -> QScrollArea:
     return area
 
 
+def card(widget: QWidget) -> QFrame:
+    """Widget on a glass panel."""
+    frame = QFrame()
+    frame.setObjectName("card")
+    lay = QVBoxLayout(frame)
+    lay.setContentsMargins(12, 10, 12, 10)
+    lay.addWidget(widget)
+    frame.setVisible(not widget.isHidden())
+    return frame
+
+
 def tab_layout(owner: QWidget, controls: QWidget, middle: QWidget, results: QWidget, below: QWidget):
     """Controls, the middle view and the results side by side on top, with ``below`` running the full width
     underneath. The side panels scroll when it leaves them short: the controls in a scroll area, the table itself."""
     split = QSplitter(Qt.Horizontal)
-    split.addWidget(scroll_panel(controls))
-    split.addWidget(middle)
-    split.addWidget(results)
+    controls.layout().setContentsMargins(0, 0, 6, 0)
+    for w in (scroll_panel(controls), middle, results):
+        split.addWidget(card(w))
+    split.setHandleWidth(10)
     split.setStretchFactor(1, 1)
     split.setSizes([340, 900, 330])
     outer = QSplitter(Qt.Vertical)
     outer.addWidget(split)
-    outer.addWidget(below)
+    outer.addWidget(card(below))
+    outer.setHandleWidth(10)
     outer.setStretchFactor(0, 3)
     outer.setStretchFactor(1, 2)
-    QHBoxLayout(owner).addWidget(outer)
+    lay = QHBoxLayout(owner)
+    lay.setContentsMargins(0, 10, 0, 0)
+    lay.addWidget(outer)
 
 
 class Debouncer:

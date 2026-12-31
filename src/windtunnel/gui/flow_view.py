@@ -11,14 +11,13 @@ from __future__ import annotations
 import numpy as np
 from matplotlib import colormaps, rcParams
 from matplotlib.collections import LineCollection
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QFormLayout, QHBoxLayout, QLabel, QStackedWidget, QToolButton, QVBoxLayout, QWidget
 
 from ..physics.flowfield import trace_streamlines
 from .motion import OriginMenu, Toggle, tab_widget
-from .widgets import PlotCanvas, ResultsTable, add_graph_info, combo, fmt, int_spin, scroll_zoom, speed_in
+from .widgets import Canvas, PlotCanvas, ResultsTable, Toolbar, add_graph_info, blend, combo, fmt, int_spin, scroll_zoom, speed_in
 
 BACKGROUNDS = ("None", "Pressure coefficient Cp", "Speed V/V∞", "Local Mach number")
 _BG_KEY = {"Pressure coefficient Cp": "cp", "Speed V/V∞": "speed_ratio", "Local Mach number": "mach"}
@@ -56,10 +55,10 @@ class FlowView(QWidget):
     def __init__(self, parent=None, length_label="x/c", y_label="y/c", *, info):
         super().__init__(parent)
         self.figure = Figure(figsize=(7, 4.5), layout="constrained")
-        self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas = Canvas(self.figure)
         self.ax = self.figure.add_subplot(111)
         self.cax = None
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
+        self.toolbar = Toolbar(self.canvas, self)
         self.length_label, self.y_label = length_label, y_label
 
         self.background = combo(BACKGROUNDS, 1)
@@ -74,6 +73,7 @@ class FlowView(QWidget):
         # the picture's display settings live in a menu at the end of the toolbar, out of the way until wanted
         self.display_button = QToolButton()
         self.display_button.setText("Display  ▾")
+        self.display_button.setObjectName("display")
         self.display_button.setToolTip("Background colours, streamlines, moving air and the probe")
         self.display_menu = OriginMenu(self.display_button)
         form = QFormLayout(self.display_menu)
@@ -195,7 +195,8 @@ class FlowView(QWidget):
                 levels = np.linspace(lo, hi if hi > lo else lo + 1e-3, 41)
             cs = ax.contourf(X, Y, np.clip(Z, levels[0], levels[-1]), levels=levels, cmap=_BG_CMAP[key],
                              extend="neither", alpha=0.9)
-            cb = self.figure.colorbar(cs, ax=ax, shrink=0.85, pad=0.01)
+            cb = self.figure.colorbar(cs, ax=ax, shrink=0.7, pad=0.01, aspect=32)
+            cb.outline.set_visible(False)
             cb.set_label(bg)
             cmap, lo, hi = colormaps[_BG_CMAP[key]], levels[0], levels[-1]
             self._air_dark = [cmap((np.clip(np.asarray(st[key], float), lo, hi) - lo) / (hi - lo))[:, :3]
@@ -250,8 +251,8 @@ class FlowView(QWidget):
         (self._hi_art,) = ax.plot([], [], color="#ff2d2d", lw=2.2, animated=True, zorder=9)
         (self._probe_art,) = ax.plot([], [], "o", ms=11, mfc="#ff2d2d", mec="white", mew=2, animated=True, zorder=11)
         self._text_art = ax.text(0.01, 0.99, "", transform=ax.transAxes, va="top", ha="left", fontsize=9,
-                                 family="monospace", animated=True, zorder=12, color="#141a24",
-                                 bbox=dict(boxstyle="round", fc="white", ec="0.6", alpha=0.9))
+                                 family="monospace", animated=True, zorder=12, color=blend(0.95),
+                                 bbox=dict(boxstyle="round", fc=blend(0.06), ec="none", alpha=0.9))
         self.canvas.draw()
 
     # ------------------------------------------------------------------ probe
@@ -368,7 +369,7 @@ class FlowView(QWidget):
         self._air_edge.set_segments(segs)
         self._air_core.set_segments(segs)
         if self._air_dark is None:
-            self._air_edge.set_color(self.ax.get_facecolor())
+            self._air_edge.set_color(blend(0))
             self._air_core.set_color(rcParams["text.color"])
         else:
             dark = np.asarray(dark, bool)[:, None]
@@ -380,7 +381,7 @@ class FlowView(QWidget):
             self._update_air()
             self.ax.draw_artist(self._air_edge)
             self.ax.draw_artist(self._air_core)
-        for art in (self._hi_art, self._probe_art, self._text_art):
+        for art in (self._hi_art, *self.ax.texts, self.ax.get_legend(), self._probe_art):  # labels over the streaks
             if art is not None:
                 self.ax.draw_artist(art)
 
@@ -544,7 +545,9 @@ def plots_below(tabs, panels) -> QStackedWidget:
 
     def follow(*_):
         below = next((p.tabs for p in panels if p.view is tabs.currentWidget()), None)
-        stack.setVisible(below is not None)
+        for w in (stack, stack.parentWidget()):  # with its panel, once it has one
+            if w is not None:
+                w.setVisible(below is not None)
         if below is not None:
             stack.setCurrentWidget(below)
 

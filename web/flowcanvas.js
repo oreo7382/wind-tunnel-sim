@@ -355,6 +355,7 @@ export class FlowCanvas {
     const tail = spacing / 4;
     const onLight = new Path2D(), onDark = new Path2D();
     this.airTimes.forEach((time, l) => {
+      if (l === this.lineIndex) return;  // keeps the probe's red line clear, as in the desktop app
       const a = f.line_offsets[l], end = time[time.length - 1];
       const at = (i, s) => {  // pixel position at time s, between points i - 1 and i
         const u = (s - time[i - 1]) / (time[i] - time[i - 1] || 1);
@@ -385,7 +386,7 @@ export class FlowCanvas {
       stroke(onLight, "rgba(255, 255, 255, 0.7)", "#141a24");
       stroke(onDark, "rgba(20, 26, 36, 0.7)", "#ffffff");
     } else {
-      stroke(onLight, css("--plot-bg"), css("--text"));
+      stroke(onLight, css("--panel"), css("--text"));
     }
     ctx.restore();
   }
@@ -448,7 +449,7 @@ export class FlowCanvas {
     ctx.setTransform(t.dpr, 0, 0, t.dpr, 0, 0);
     ctx.clearRect(0, 0, t.W, t.H);
     this.airCovers = [];
-    const fg = css("--text"), muted = css("--muted"), body = css("--body");
+    const fg = css("--text"), body = css("--body");
     // over a coloured background (light in the middle of every colour map) streamlines are drawn dark
     const lineCol = this.bgImage ? "rgba(20, 26, 36, 0.72)" : css("--streamline");
 
@@ -456,7 +457,7 @@ export class FlowCanvas {
     ctx.beginPath();
     ctx.rect(...t.box);
     ctx.clip();
-    ctx.fillStyle = css("--plot-bg");
+    ctx.fillStyle = css("--panel");
     ctx.fillRect(...t.box);
     if (this.bgImage) {
       const [x0, x1, y0, y1] = f.bounds;
@@ -556,7 +557,7 @@ export class FlowCanvas {
     }
     ctx.restore();
 
-    this._axes(t, fg, muted);
+    this._axes(t, fg);
     if (!t.compact) {
       this._legend(t, fg);
       this._colorbar(t, fg);
@@ -568,7 +569,7 @@ export class FlowCanvas {
   // Text in a box, readable on every background colour; (x, y) is the middle of its left edge.
   _label(t, fg, lines, x, y) {
     const ctx = this.ctx, right = t.box[0] + t.box[2] - 4;
-    ctx.font = "12px system-ui, sans-serif";
+    ctx.font = `12px ${css("--sans")}`;
     const w = Math.max(...lines.map((s) => ctx.measureText(s).width)) + 10, h = 4 + 15 * lines.length;
     if (x < right) x = Math.min(x, right - w);  // not cut off on narrow screens
     y -= h / 2;
@@ -618,7 +619,7 @@ export class FlowCanvas {
     const ctx = this.ctx;
     const [bx, by, bw, bh] = t.box;
     const names = kinds.map((k) => (k === "stagnation" ? "stagnation point" : k));
-    ctx.font = "12px system-ui, sans-serif";
+    ctx.font = `12px ${css("--sans")}`;
     const w = 32 + Math.max(...names.map((s) => ctx.measureText(s).width)), h = 8 + 18 * kinds.length;
     const x = bx + bw - w - 6, y = by + bh - h - 6;
     this.airCovers.push([x, y, w, h]);
@@ -633,14 +634,11 @@ export class FlowCanvas {
     });
   }
 
-  _axes(t, fg, muted) {
+  _axes(t, fg) {
     const ctx = this.ctx, v = this.view;
     const [bx, by, bw, bh] = t.box;
-    ctx.strokeStyle = muted;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(bx, by, bw, bh);
     ctx.fillStyle = fg;
-    ctx.font = "11px system-ui, sans-serif";
+    ctx.font = `11px ${css("--sans")}`;
     const step = niceStep((v.x1 - v.x0) / 6);
     ctx.textAlign = "center";
     for (let x = Math.ceil(v.x0 / step) * step; x <= v.x1 + 1e-9; x += step) {
@@ -672,7 +670,7 @@ export class FlowCanvas {
       ctx.fillRect(x, y + i, w, 1.5);
     }
     ctx.fillStyle = fg;
-    ctx.font = "11px system-ui, sans-serif";
+    ctx.font = `11px ${css("--sans")}`;
     ctx.fillText(fmtNum(hi), x + w + 3, y + 8);
     ctx.fillText(fmtNum((lo + hi) / 2), x + w + 3, y + h / 2 + 4);
     ctx.fillText(fmtNum(lo), x + w + 3, y + h);
@@ -704,8 +702,6 @@ export class FlowCanvas {
     ctx.globalAlpha = 0.9;
     ctx.fillRect(bx + 6, by + 6, w, h);
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = css("--muted");
-    ctx.strokeRect(bx + 6, by + 6, w, h);
     ctx.fillStyle = css("--text");
     lines.forEach((s, i) => ctx.fillText(s, bx + 13, by + 22 + 16 * i));
   }

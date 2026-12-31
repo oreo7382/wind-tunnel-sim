@@ -88,7 +88,7 @@ class WingTab(QWidget):
         self.tabs.addTab(self.section_panel.view, "Section at station")
         self.tabs.addTab(self.lift_curve, "Lift curve")
 
-        right = ResultsPanel({'Forces', 'Coefficients'})
+        right = ResultsPanel({'Forces', 'Coefficients'}, {"Lift CL": "CL", "Drag CD": "CD total", "Lift / drag": "L / D"})
         self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
 
         tab_layout(self, controls, self.tabs, right, plots_below(self.tabs, [self.section_panel]))

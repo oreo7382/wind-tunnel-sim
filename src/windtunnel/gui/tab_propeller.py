@@ -82,7 +82,8 @@ class PropellerTab(QWidget):
         self.tabs.addTab(self.perf, "Performance map")
         self.tabs.addTab(self.view3d, "3D view")
 
-        right = ResultsPanel({'Performance'})
+        right = ResultsPanel({'Performance'}, {"Thrust": "Thrust T", "Power": "Shaft power P",
+                                             "Efficiency η": "Propulsive efficiency η"})
         self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
 
         tab_layout(self, controls, self.tabs, right, plots_below(self.tabs, [self.slip, self.blade]))

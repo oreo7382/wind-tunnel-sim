@@ -157,7 +157,8 @@ class AirfoilTab(QWidget):
         self.polar_btn = polar_btn = SweepButton("Compute polar (sweep angle of attack)")
         self.polar_plot.add_toolbar_widget(polar_btn)  # beside the plot icons, leaving height for the plots
 
-        right = ResultsPanel({'Forces', 'Coefficients'})
+        right = ResultsPanel({'Forces', 'Coefficients'}, {"Lift CL": "Lift coefficient CL", "Drag CD": "Drag coefficient CD",
+                                                      "Lift / drag": "Lift / drag"})
         self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
 
         tab_layout(self, controls, self.panel.view, right, self.panel.tabs)

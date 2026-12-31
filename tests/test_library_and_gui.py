@@ -223,3 +223,14 @@ def test_folding_search_and_animated_controls():
     sk.reveal()
     sk._sweep.setCurrentTime(sk._sweep.duration())
     assert sk.isHidden()
+
+
+def test_headline_numbers_follow_the_table():
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    from windtunnel.gui.widgets import ResultsPanel
+    panel = ResultsPanel(headline={"Lift CL": "Lift coefficient CL", "Thrust": "Thrust T"})
+    panel.table.set_rows([("Forces",), ("Lift coefficient CL", "0.67149"), ("Thrust T", "1364.2 N")])
+    lift, thrust = panel.headline["Lift coefficient CL"], panel.headline["Thrust T"]
+    assert lift.text() == "0.671"
+    assert thrust.text().startswith("1364.2") and " N" in thrust.text()

@@ -22,7 +22,6 @@ class BluntTab(QWidget):
         self.bodies = shapes.blunt_bodies()
         controls = QWidget()
         cl = QVBoxLayout(controls)
-        cl.setSpacing(16)
 
         g = Collapsible("Body")
         f = QFormLayout(g)
@@ -52,7 +51,7 @@ class BluntTab(QWidget):
         self.cp_plot = self.panel.add_plot_tab("Surface pressure", info=["cp_blunt"])
         self.re_plot = self.panel.add_plot_tab("Drag vs Reynolds number", info=["drag_reynolds"])
 
-        right = ResultsPanel({'Forces'})
+        right = ResultsPanel({'Forces'}, {"Drag CD": "Drag coefficient CD", "Drag force": "Drag force"})
         self.results, self.warn, self.skeleton = right.table, right.warn, right.skeleton
         tab_layout(self, controls, self.panel.view, right, self.panel.tabs)
 
@@ -126,9 +125,9 @@ class BluntTab(QWidget):
         ax.add_patch(wake)
         # draggable label; it keeps where the user left it across redraws
         old = getattr(self, "_wake_label", None)
-        pos = old.xyann if old is not None else (x_back + 0.3, 0)
+        pos = old.xyann if old is not None else (x_back + 0.3, 1.1 * ys + 0.4)  # above the wake, clear of the probe's line
         self._wake_label = ax.annotate(
-            "separated wake\n(real flow, sketch)", pos, fontsize=9, fontweight="bold", color="#8b0000",
+            "separated wake\n(real flow, sketch)", pos, fontsize=9, color="#8b0000",
             va="center", zorder=13, gid="draggable",
             bbox=dict(boxstyle="round,pad=0.35", fc="white", ec="#a02020", alpha=0.9))
         self._wake_label.draggable(True)
