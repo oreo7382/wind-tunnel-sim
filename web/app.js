@@ -686,7 +686,7 @@ const ALONG = [["Speed V/V∞", "speed_ratio", 1], ["Speed (m/s)", "speed", 1], 
 // The picture goes in parent (the middle column); its plot tabs go in below, the full-width strip underneath.
 function flowPanel(parent, below, { info, cpInfo, xLabel = "x/c", yLabel = "y/c", onOptions } = {}) {
   const canvasEl = h("canvas", { class: "flow" });
-  const flowBox = h("div", { class: "flow-box" }, canvasEl, infoButton(info)); // the canvas needs a parent for its air layer
+  const flowBox = h("div", { class: "flow-box" }, canvasEl, infoButton(info));
   let lineKey = null, frame = 0, lastProbe = null, lastLine = null;
   const fc = new FlowCanvas(canvasEl, {
     xLabel, yLabel,
@@ -700,16 +700,14 @@ function flowPanel(parent, below, { info, cpInfo, xLabel = "x/c", yLabel = "y/c"
     ["mach", "Local Mach number"]].map(([v, t]) => h("option", { value: v, selected: v === "cp" }, t)));
   const nLines = h("input", { type: "number", id: `lines-${++uid}`, min: 6, max: 80, value: 30 });
   const colorSw = toggleSwitch("Colour by speed", false, () => { fc.colorBySpeed = colorSw.input.checked; fc.draw(); });
-  const airSw = toggleSwitch("Moving air", fc.airPlaying, () => fc.setAirPlaying(airSw.input.checked));
-  airSw.label.title = "Streaks travel along the streamlines at the local speed: V∞ always crosses the picture in the same time.";
   const panBtn = h("button", { title: "Toggle pan mode (or Shift-drag)" }, "Pan");
   // the picture's display settings live in a menu at the end of the bar, out of the way until wanted
   const viewbar = h("div", { class: "viewbar" },
     h("button", { onclick: () => fc.zoom(1 / 1.3) }, "+"), h("button", { onclick: () => fc.zoom(1.3) }, "−"),
     panBtn, h("button", { onclick: () => fc.resetView() }, "Reset view"),
-    originMenu("Display ▾", "Background colours, streamlines and moving air",
+    originMenu("Display ▾", "Background colours and streamlines",
       h("label", { for: bg.id }, "Background"), bg, h("label", { for: nLines.id }, "Streamlines"), nLines,
-      colorSw.label, airSw.label));
+      colorSw.label));
   const tabBar = h("div", { class: "subtabs" });
   const panels = h("div");
   parent.append(h("div", { class: "card center" }, viewbar, flowBox));
