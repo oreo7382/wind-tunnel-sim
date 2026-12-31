@@ -86,7 +86,8 @@ button, input, select { font: inherit; color: inherit; }
 }
 .brand { padding-left: 14px; font-size: 18px; letter-spacing: -0.02em; white-space: nowrap; }
 .brand em, .loading-card em { font-family: var(--serif); font-size: 1.12em; color: var(--accent); }
-.tabs { display: flex; gap: 4px; position: relative; }
+/* equal columns, so the tabs are evenly spaced whatever their labels */
+.tabs, .subtabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; position: relative; }
 .tabs button {
   position: relative; border: none; background: none; padding: 8px 16px; font-weight: 500; white-space: nowrap;
   border-radius: 999px; cursor: pointer; transition: background-color 150ms var(--out-cubic), color 250ms var(--out-cubic);
@@ -212,10 +213,10 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); }
 .sweep:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 .flow { width: 100%; height: min(58vh, 560px); display: block; touch-action: none; cursor: crosshair; }
 
-.subtabs { position: relative; display: flex; gap: 4px; flex-wrap: wrap; }
+.subtabs { width: max-content; max-width: 100%; }
 .subtabs + .subpanel { margin-top: 10px; }
 .card > .subpanel > .card { padding: 0; border: none; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; margin-top: 10px; }
-.subtabs button { position: relative; border: none; background: none; color: var(--muted); padding: 6px 14px; border-radius: 999px;
+.subtabs button { position: relative; white-space: nowrap; border: none; background: none; color: var(--muted); padding: 6px 14px; border-radius: 999px;
   cursor: pointer; }
 .subtabs button:hover:not(.active) { background: var(--glass-soft); color: var(--text); }
 .subtabs button.active { color: var(--text); }
@@ -313,6 +314,10 @@ table.results tr.head button.fold { font-weight: 600; width: 100%; }
 @media (max-width: 1180px) {
   .tab { grid-template-columns: 270px minmax(0, 1fr); }
   .tab > .results-col { grid-column: 1 / -1; order: 1; contain: none; } /* a row of its own, after the plots */
+}
+@media (max-width: 840px) { /* too narrow for equal tabs */
+  .tabs, .subtabs { display: flex; }
+  .subtabs { width: auto; flex-wrap: wrap; }
 }
 @media (max-width: 760px) {
   .tab { grid-template-columns: minmax(0, 1fr); }
