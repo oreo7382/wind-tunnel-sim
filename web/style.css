@@ -85,7 +85,6 @@ button, input, select { font: inherit; color: inherit; }
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px 16px; padding: 7px 8px;
 }
 .brand { padding-left: 14px; font-size: 18px; letter-spacing: -0.02em; white-space: nowrap; }
-.brand em, .loading-card em { font-family: var(--serif); font-size: 1.12em; color: var(--accent); }
 /* equal columns, so the tabs are evenly spaced whatever their labels */
 .tabs, .subtabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; position: relative; }
 .tabs button {

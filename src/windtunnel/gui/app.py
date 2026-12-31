@@ -58,8 +58,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(WingTab(), "3D Wing")
         self.tabs.addTab(PropellerTab(), "Propeller")
         self.tabs.addTab(BluntTab(), "Blunt Bodies")
-        brand = QLabel(f'Virtual Wind <span style="font-family: Instrument Serif; font-style: italic; font-size: 16pt;'
-                       f' color: {self.palette().highlight().color().name()}">Tunnel</span>')
+        brand = QLabel("Virtual Wind Tunnel")
         brand.setObjectName("brand")
         self.tabs.setCornerWidget(brand, Qt.TopLeftCorner)
         page = QWidget()
